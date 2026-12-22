@@ -107,6 +107,19 @@ main { display: block; }
 /* the full nav needs 1091px: narrower, the links the footer also has go first */
 @media (max-width: 1090px) { .nav a[href^="https:"]:not(.btn) { display: none; } }
 @media (max-width: 860px) { .nav a:not(.btn):not(.keep) { display: none; } }
+/* phones: name, Donations and Download have to fit into 320px */
+@media (max-width: 420px) {
+  .site-header .wrap { gap: 8px; }
+  .brand { gap: 6px; font-size: 1rem; }
+  .nav { gap: 0; }
+  .nav a { padding: 8px; font-size: 0.9rem; }
+  .nav .btn { margin-left: 4px; padding: 8px 12px; font-size: 0.9rem; }
+}
+@media (max-width: 350px) {
+  .site-header .brand svg { display: none; }
+  .nav a { padding: 8px 5px; }
+  .nav .btn { padding: 8px 10px; }
+}
 
 /* ---------- buttons ---------- */
 .btn {
