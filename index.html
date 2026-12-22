@@ -75,7 +75,7 @@
           <div class="ov-cache"><dt>Shader cache</dt><dd data-o="cache">cold</dd></div>
         </dl>
         <canvas class="ov-graph"></canvas>
-        <p class="ov-note">Simulated overlay. Measured compile stalls below.</p>
+        <p class="ov-note">Simulated overlay.</p>
       </aside>
     </div>
     <a class="scroll-cue" href="#why" aria-label="Scroll to why games stutter"><span></span></a>
@@ -154,27 +154,24 @@
         </figure>
       </div>
 
-      <div class="feature flip" data-reveal>
+      <div class="feature" data-reveal>
         <div class="feature-text">
           <span class="step">02</span>
           <h3>Plan</h3>
           <p class="lead">Works out which pipelines each game will build.</p>
+        </div>
+        <div class="feature-text">
           <ul class="spec">
             <li>Frame times of your last session, with the shader stutters told apart from other hitches (recorder on)</li>
             <li>Warmed for the current driver</li>
             <li>Pipeline and shader counts, cache size, compile time</li>
             <li>The optional recorder switch</li>
           </ul>
-          <p class="aside">Gaps get filled by an optional recording while you play. Anti-cheat games are never launched or injected into, and get the recorder only if you enable it.</p>
+          <p class="aside">Gaps get filled by an optional recording while you play. SCSKiller only reads the files of games that contain anti-cheat, and they get the recorder only if you enable it, at your own risk.</p>
         </div>
-        <figure class="window">
-          <img src="/assets/img/detail.webp" width="1264" height="871" loading="lazy" decoding="async"
-               alt="A game's page: the frame times of the last session, with shader compile stutters marked apart from other hitches and loading, the list of slow frames, and the optional recorder switch.">
-          <svg class="caps" viewBox="0 0 138 34" aria-hidden="true"><path d="M18 17h10M65 12h9v9h-9zM110 12l10 10M120 12l-10 10"/></svg>
-        </figure>
       </div>
 
-      <div class="feature" data-reveal>
+      <div class="feature flip" data-reveal>
         <div class="feature-text">
           <span class="step">03</span>
           <h3>Compile</h3>
@@ -187,104 +184,11 @@
         </div>
         <figure class="window">
           <img src="/assets/img/queue.webp" width="1264" height="871" loading="lazy" decoding="async"
-               alt="The compile queue: one game compiling at 56 percent with pipelines per second, three games waiting, one finished.">
+               alt="The compile queue: one game compiling with pipelines per second, three games waiting, one finished.">
           <svg class="caps" viewBox="0 0 138 34" aria-hidden="true"><path d="M18 17h10M65 12h9v9h-9zM110 12l10 10M120 12l-10 10"/></svg>
         </figure>
       </div>
-      <p class="fine center" data-reveal>Library, game details and compile queue. Sample data.</p>
-    </div>
-  </section>
-
-  <section id="results" class="sec">
-    <div class="wrap">
-      <header class="sec-head" data-reveal>
-        <div>
-          <span class="kicker">Results</span>
-          <h2>Compile stalls, before and after.</h2>
-        </div>
-        <div>
-          <p class="lead">About 5 minutes of play per game on a cold cache, then again after SCSKiller compiled its shaders. Measured with SCSKiller's pipeline recorder.</p>
-        </div>
-      </header>
-      <figure class="rchart" data-reveal>
-        <div class="rt-grid">
-          <div class="rt">
-            <div class="rt-head"><h3>Final Fantasy VII Rebirth</h3></div>
-            <div class="rt-scroll">
-              <table>
-                <thead><tr><th></th><th scope="col" class="a">Cold</th><th scope="col" class="c">With SCSKiller</th></tr></thead>
-                <tbody>
-                  <tr class="grp"><th colspan="3">NVIDIA RTX 5090</th></tr>
-                  <tr class="key"><th scope="row">Stutters (≥&nbsp;20&nbsp;ms)</th><td>19</td><td>0</td></tr>
-                  <tr class="key"><th scope="row">Worst stall</th><td>76 ms</td><td>5 ms</td></tr>
-                  <tr class="grp"><th colspan="3">AMD Ryzen AI Max+ 395 (Strix Halo)</th></tr>
-                  <tr class="key"><th scope="row">Stutters (≥&nbsp;20&nbsp;ms)</th><td>162</td><td>0</td></tr>
-                  <tr class="key"><th scope="row">Worst stall</th><td>291 ms</td><td>7 ms</td></tr>
-                </tbody>
-              </table>
-            </div>
-          </div>
-
-          <div class="rt">
-            <div class="rt-head"><h3>Silent Hill: Townfall</h3></div>
-            <div class="rt-scroll">
-              <table>
-                <thead><tr><th></th><th scope="col" class="a">Cold</th><th scope="col" class="c">With SCSKiller</th></tr></thead>
-                <tbody>
-                  <tr class="grp"><th colspan="3">NVIDIA RTX 5090</th></tr>
-                  <tr class="key"><th scope="row">Stutters (≥&nbsp;20&nbsp;ms)</th><td>24</td><td>0</td></tr>
-                  <tr class="key"><th scope="row">Worst stall</th><td>347 ms</td><td>8 ms</td></tr>
-                </tbody>
-              </table>
-            </div>
-          </div>
-
-          <div class="rt">
-            <div class="rt-head"><h3>Hogwarts Legacy</h3></div>
-            <div class="rt-scroll">
-              <table>
-                <thead><tr><th></th><th scope="col" class="a">Cold</th><th scope="col" class="c">With SCSKiller</th></tr></thead>
-                <tbody>
-                  <tr class="grp"><th colspan="3">NVIDIA RTX 5090</th></tr>
-                  <tr class="key"><th scope="row">Stutters (≥&nbsp;20&nbsp;ms)</th><td>1,014</td><td>87</td></tr>
-                  <tr class="key"><th scope="row">Worst stall</th><td>2,400 ms</td><td>100 ms</td></tr>
-                  <tr class="grp"><th colspan="3">AMD Ryzen AI Max+ 395 (Strix Halo)</th></tr>
-                  <tr class="key"><th scope="row">Stutters (≥&nbsp;20&nbsp;ms)</th><td>27,743</td><td>206</td></tr>
-                  <tr class="key"><th scope="row">Worst stall</th><td>2,146 ms</td><td>104 ms</td></tr>
-                </tbody>
-              </table>
-            </div>
-          </div>
-
-          <div class="rt">
-            <div class="rt-head"><h3>Tiny Tina's Wonderlands</h3></div>
-            <div class="rt-scroll">
-              <table>
-                <thead><tr><th></th><th scope="col" class="a">Cold</th><th scope="col" class="c">With SCSKiller</th></tr></thead>
-                <tbody>
-                  <tr class="grp"><th colspan="3">NVIDIA RTX 5090</th></tr>
-                  <tr class="key"><th scope="row">Stutters (≥&nbsp;20&nbsp;ms)</th><td>583</td><td>0</td></tr>
-                  <tr class="key"><th scope="row">Worst stall</th><td>315 ms</td><td>13 ms</td></tr>
-                </tbody>
-              </table>
-            </div>
-          </div>
-
-          <div class="rt">
-            <div class="rt-head"><h3>Star Wars Jedi: Survivor</h3></div>
-            <div class="rt-scroll">
-              <table>
-                <thead><tr><th></th><th scope="col" class="a">Cold</th><th scope="col" class="c">With SCSKiller</th></tr></thead>
-                <tbody>
-                  <tr class="grp"><th colspan="3">NVIDIA RTX 5090</th></tr>
-                  <tr class="key"><th scope="row">Stutters (≥&nbsp;20&nbsp;ms)</th><td>9,038</td><td>11</td></tr>
-                </tbody>
-              </table>
-            </div>
-          </div>
-        </div>
-        <figcaption class="fine">A stutter is a shader compile the game had to wait 20 ms or more for. Your numbers will vary by game, GPU and driver.</figcaption>
-      </figure>
+      <p class="fine center" data-reveal>Library and compile queue. Sample data.</p>
     </div>
   </section>
 
@@ -317,7 +221,7 @@
         <h2>Quick answers.</h2>
       </header>
       <div class="qa" data-reveal>
-        <details open><summary>Anti-cheat games?</summary><p>SCSKiller never launches them and compiles from their files only. The recorder stays out of a game that contains anti-cheat unless you enable it yourself, at your own risk. SCSKiller isn't responsible for bans.</p></details>
+        <details open><summary>Anti-cheat games?</summary><p>SCSKiller only reads these games' files. The recorder stays out of a game that contains anti-cheat unless you enable it yourself, at your own risk. SCSKiller isn't responsible for bans.</p></details>
         <details><summary>Does it run while I play?</summary><p>It doesn't need to. The game reads the driver's cache on its own.</p></details>
         <details><summary>Will Windows warn me?</summary><p>Probably, the first time. Releases aren't code-signed yet, and signing is in progress. Click More info, then Run anyway.</p></details>
         <details><summary>Does it touch game files or drivers?</summary><p>It doesn't patch either. Only the optional recorder touches a game folder: it installs a small <code>d3d12.dll</code> and its settings file, and writes its recording, a log and the frame times next to the game. Turning it off removes what it installed, and uninstalling SCSKiller removes the rest.</p></details>
@@ -374,8 +278,7 @@
         </ul>
       </div>
       <div class="dl-stack" aria-hidden="true">
-        <figure class="window w3"><img src="/assets/img/queue.webp" width="1264" height="871" loading="lazy" decoding="async" alt=""><svg class="caps" viewBox="0 0 138 34" aria-hidden="true"><path d="M18 17h10M65 12h9v9h-9zM110 12l10 10M120 12l-10 10"/></svg></figure>
-        <figure class="window w2"><img src="/assets/img/detail.webp" width="1264" height="871" loading="lazy" decoding="async" alt=""><svg class="caps" viewBox="0 0 138 34" aria-hidden="true"><path d="M18 17h10M65 12h9v9h-9zM110 12l10 10M120 12l-10 10"/></svg></figure>
+        <figure class="window w2"><img src="/assets/img/queue.webp" width="1264" height="871" loading="lazy" decoding="async" alt=""><svg class="caps" viewBox="0 0 138 34" aria-hidden="true"><path d="M18 17h10M65 12h9v9h-9zM110 12l10 10M120 12l-10 10"/></svg></figure>
         <figure class="window w1"><img src="/assets/img/library.webp" width="1264" height="871" loading="lazy" decoding="async" alt=""><svg class="caps" viewBox="0 0 138 34" aria-hidden="true"><path d="M18 17h10M65 12h9v9h-9zM110 12l10 10M120 12l-10 10"/></svg></figure>
       </div>
     </div>
