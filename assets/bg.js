@@ -1,27 +1,23 @@
-// The hero scene: a live frame-time graph written at a head and scrolling left, like an in-game overlay, on a
-// perspective floor with bloom. A 13 s loop: SCSKiller "off" (stutter spikes erupt at the head: sparks, a shock ring,
-// a small shake), then "on": a flash at the head and a wave that runs left across the graph, flattening every spike it
-// passes into sparks, then a smooth cyan line. Then off again.
-// The same frames drive the overlay card ([data-overlay]): FPS, frame time, lows and hitches of the current phase.
-// WebGL2 (scene -> bloom chain -> composite, plus instanced spark quads), Canvas 2D fallback (?r=2d forces it).
-// It always animates (no reduced-motion gating). It pauses when the tab is hidden or the canvas is off screen.
+// The hero scene: a live frame-time graph written at a head and scrolling left, like an in-game overlay, over a
+// perspective floor. It opens with SCSKiller on: a calm line. 3 s after the first picture, or as soon as the page has
+// loaded if that takes longer, it loops 13 s: "off" for 6.7 s (stutter spikes, sparks, rings), then a wave from the head flattens every spike
+// it passes, then calm again. The same frames drive the overlay card ([data-overlay]).
+//
+// What keeps it cheap: the sky and the first picture are stills (site.css), so the page is complete without this file.
+// The three traces with their glow are drawn once ("tapes", bake() below) and then only copied. All drawing runs in a
+// worker, the page's own thread only gets the card's numbers, ten times a second. If a device can't keep up, the scene goes to fewer pixels and 30 frames a second, then
+// to the still picture. With prefers-reduced-motion it stays the still picture.
 (() => {
-  const canvas = document.querySelector('canvas.scene');
-  if (!canvas) return;
+  const IN_WORKER = typeof document === 'undefined';
+  const LOOP = 13, OFF = 6.7, RAMP = 0.6, WAVE = 1.5, FIRST = 3, SLOW = 16, HITCH = 0.2;   // s, s, s, s, s, ms, 20 ms as a share of 100 ms
+  // frame width css px, frames/s, seed, height, alpha, glow css px, reach in frames, parallax. 13 s are whole frames.
+  const TRACES = [[14, 8, 13, 0.5, 0.16, 22, 1, 30], [9, 13, 7, 0.72, 0.32, 14, 2, 14], [6, 20, 1, 1, 1, 7, 3, 0]];
+  const MAIN = 2, FW = 6, FPS = 20, SPEED = FW * FPS;
+  const CYAN = [0.30, 0.76, 1.0], WARM = [1.0, 0.42, 0.25];
 
-  const MAX_PIXELS = 2.1e6, DPR_CAP = 1.5;
-  const band = canvas.dataset.variant === 'band';
-  const Y0 = band ? 0.2 : 0.17, AMP = band ? 0.55 : 0.5;   // baseline and 100 ms height, fractions of canvas height
-  const L = 13, SW0 = 6, SWD = 1.5, OFF0 = 12.3, OFF1 = 12.9, HITCH = 0.2;   // loop, fix wave start/length, 20 ms
-  const T_START = +(new URLSearchParams(location.search).get('t') || (band ? 9 : 3.2));   // ?t= pins the start (screenshots)
-  // [frame width css px, frames/s, seed, amp, alpha, glow css px, reach, parallax]
-  const MAIN = [6, 20, 1, 1.0, 1.0, 7, 3, 0], GHOST = [9, 13, 7, 0.72, 0.32, 14, 2, 14], FAR = [14, 8, 13, 0.5, 0.16, 22, 1, 30];
-  const SPEED = MAIN[0] * MAIN[1];   // css px/s the main trace scrolls
-
-  const emit = (name, detail) => document.dispatchEvent(new CustomEvent(name, { detail }));
-
-  // ---- shared frame model (mirrored in the GLSL) ----
+  // ---- the frame model ----
   const ss = (a, b, x) => { const k = Math.min(1, Math.max(0, (x - a) / (b - a))); return k * k * (3 - 2 * k); };
+  const mod = (a, n) => ((a % n) + n) % n;
   const hash = (x) => {
     x >>>= 0;
     x ^= x >>> 16; x = Math.imul(x, 0x7feb352d) >>> 0;
@@ -29,676 +25,542 @@
     x ^= x >>> 16;
     return (x >>> 0) / 4294967295;
   };
-  const spike = (i, seed) => {
-    const k = (i * 3 + seed) >>> 0, r = hash(k + 1), h = hash(k + 2);
-    return r > 0.93 ? 0.18 + 0.8 * h * h : r > 0.84 ? 0.06 + 0.1 * h : 0;
+  const base = (i, [, fps, seed]) => 0.075 + 0.03 * hash(mod(i, LOOP * fps) * 3 + seed);
+  // k: frames since "off" began
+  const spike = (k, [, fps, seed]) => {
+    if (k < 0 || k >= OFF * fps) return 0;
+    const n = (4342 + k) * 3 + seed, r = hash(n + 1), h = hash(n + 2);
+    return (r > 0.93 ? 0.18 + 0.8 * h * h : r > 0.84 ? 0.06 + 0.1 * h : 0) * ss(0, RAMP, k / fps);
   };
-  const baseV = (i, seed) => 0.075 + 0.03 * hash((i * 3 + seed) >>> 0);
-  // "On" is [SW0, OFF0): every frame born then is calm. After OFF0 the spikes grow back over OFF0..OFF1.
-  const isOn = (ph) => ph >= SW0 && ph < OFF0;
-  const birthCalm = (ph) => ph < SW0 ? 0 : ph < OFF0 ? 1 : 1 - ss(OFF0, OFF1, ph);
-  // Calm of a frame born at b (s), now drawn at x (css px). Frames born while "off" stay spiky until the next fix
-  // wave (running left from the head) passes them.
-  const calmOf = (b, x) => {
-    const n = Math.floor(b / L), ph = b - n * L;
-    if (isOn(ph)) return 1;
-    const c0 = birthCalm(ph), tt = t - ((ph < SW0 ? n : n + 1) * L + SW0);
-    if (tt <= 0) return c0;
-    if (tt >= SWD) return 1;
-    return c0 + (1 - c0) * ss(0, 40, x - frontX(tt));
-  };
-  // a frame's value when it left the head (no wave yet): what the overlay measures
-  const headVal = (i, seed, fps) => {
-    const b = (i - 4096) / fps;
-    return baseV(i, seed) + spike(i, seed) * (1 - birthCalm(b - L * Math.floor(b / L)));
-  };
-  const frontX = (tt) => headX - (headX + 80) * ss(0, SWD, tt);
-  const frameX = (i, fw, fps) => headX - (t * fps + 4096 - i) * fw;
-  const frameV = (i, seed, fps, fw) => baseV(i, seed) + spike(i, seed) * (1 - calmOf((i - 4096) / fps, frameX(i, fw, fps)));
   const heat = (v) => {
     const a = ss(0.14, 0.3, v), b = ss(0.4, 0.75, v), mix = (x, y, k) => x + (y - x) * k;
     return [mix(mix(0.30, 1, a), 1, b), mix(mix(0.76, 0.71, a), 0.33, b), mix(mix(1, 0.33, a), 0.28, b)];
   };
-  const CYAN = [0.30, 0.76, 1.0], WARM = [1.0, 0.42, 0.25];
+  const tone = (x) => Math.min(1, Math.max(0, (x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14)));
+  const css = (c, a = 1) => `rgba(${c.map((x) => Math.round(Math.min(1, x) * 255)).join()},${a})`;
 
-  // ---- state ----
-  let t = T_START, cw = 1, ch = 1, scale = 1, headX = 0, headV = 0, lastI = -1, count = 0, wasOn = null, lastPh = 0;
-  let flash = 0, pulse = 0, glitch = 0, shakeX = 0, shakeY = 0, warmth = 1, hudT = 0;
-  let running = false, visible = !document.hidden, onScreen = true, raf = 0, last = 0;
-  const mouse = { x: 0, y: 0, tx: 0, ty: 0, seen: false };
-  const rings = [];   // {x, y, age, s} s > 0 warm, s < 0 cyan
-  const parts = [];   // sparks and embers
-  const motes = Array.from({ length: 90 }, () => ({ x: Math.random(), y: Math.random(), z: 0.25 + Math.random() * 0.75, p: Math.random() * 6.28 }));
-  const MAX_PARTS = 900;
-  const stats = { fps: 0, renderer: '' };
-  const WIN = 200, FPS_WIN = 10, GRAPH_N = 90;   // WIN caps the phase window (a phase is ~130 frames)
-  const win = [];   // head frames of the current phase
-  let iStart = 0;
-  const hud = document.querySelector('[data-overlay]');
-  const q = (k) => hud && hud.querySelector(`[data-o="${k}"]`);
-  const O = { fps: q('fps'), ms: q('ms'), low: q('low'), low01: q('low01'), hitch: q('hitch'), state: q('state'), cache: q('cache') };
-  const hudCanvas = hud && hud.querySelector('canvas'), hg = hudCanvas && hudCanvas.getContext('2d');
-  window.__bg = stats;
-
-  const rnd = (a, b) => a + Math.random() * (b - a);
-  function burst(x, y, n, col, speed, up, life) {
-    for (let k = 0; k < n && parts.length < MAX_PARTS; k++) {
-      const a = up ? rnd(0.15, Math.PI - 0.15) : rnd(0, Math.PI * 2), s = speed * rnd(0.25, 1);
-      const c = col.length === 2 ? (Math.random() < 0.5 ? col[0] : col[1]) : col;
-      parts.push({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s + (up ? speed * 0.2 : 0), life: 0, max: life * rnd(0.5, 1.2),
-        size: rnd(0.9, 2.2), c, g: rnd(500, 900), drag: rnd(1.2, 2.4) });
-    }
-  }
-  function ring(x, y, s) { rings.push({ x, y, age: 0, s }); if (rings.length > 4) rings.shift(); }
-
-  function step(dt) {
-    t += dt;
-    const H = canvas.clientHeight || 1, y0 = H * Y0, A = H * AMP;
-    const [fw, fps, seed] = MAIN;
-    const ph = t - L * Math.floor(t / L);
-    const u = t * fps + 4096, i0 = Math.floor(u), f = u - i0;
-    headV = frameV(i0, seed, fps, fw) * (1 - f) + frameV(i0 + 1, seed, fps, fw) * f;
-
-    const on = isOn(ph);
-    if (on !== wasOn) {   // a switch starts a new phase: the overlay's window and hitch count start over
-      const first = wasOn === null;
-      wasOn = on; count = 0; win.length = 0;
-      const n = Math.floor(t / L), t0 = on ? n * L + SW0 : ph >= OFF0 ? n * L + OFF0 : (n - 1) * L + OFF0;
-      iStart = Math.ceil(t0 * fps + 4096);   // the first frame born in this phase
-      if (on && !first) {
-        pulse = 1; ring(headX, y0 + headV * A, -1.6);
-        burst(headX, y0 + headV * A, 160, [CYAN, [0.8, 0.95, 1]], 900, false, 1.3);
-        emit('scene:fix');
+  // ---- a tape: one trace over n frames from frame i0, with glow, bloom and its reflection in the floor ----
+  // px scale s, floor height y0, graph height A, tape height top (css px, up from the bottom), off0: the frame "off" began
+  function bake({ tr, s, y0, A, top, i0, n, off0 }) {
+    const [fw, , , amp, alpha, glow, reach] = TRACES[tr], T = TRACES[tr], R = reach * fw, pad = Math.ceil(130 / fw);
+    const W = Math.round((n + 2 * pad) * fw * s), H = Math.round(top * s), col = new Float32Array(W * H * 3);
+    const val = (i) => base(i, T) + spike(i - off0, T), yOf = (v) => y0 + v * A * amp;
+    const best = new Float32Array(W * H).fill(1e9), hot = new Float32Array(W * H);
+    for (let k = -pad - 1; k <= n + pad; k++) {   // each segment only touches the pixels its glow reaches
+      const va = val(i0 + k), vb = val(i0 + k + 1), xa = (k + pad) * fw, ya = yOf(va), yb = yOf(vb), v = Math.max(va, vb);
+      const dy = yb - ya, len = fw * fw + dy * dy;
+      const x0 = Math.max(0, Math.floor((xa - R) * s)), x1 = Math.min(W, Math.ceil((xa + fw + R) * s));
+      const r0 = Math.max(0, Math.floor((top - Math.max(ya, yb) - R) * s)), r1 = Math.min(H, Math.ceil((top - Math.min(ya, yb) + R) * s));
+      for (let r = r0; r < r1; r++) {
+        const py = top - (r + 0.5) / s - ya;
+        for (let x = x0; x < x1; x++) {
+          const px = (x + 0.5) / s - xa, h = Math.min(1, Math.max(0, (px * fw + py * dy) / len));
+          const ex = px - fw * h, ey = py - dy * h, d = ex * ex + ey * ey, o = r * W + x;
+          if (d < best[o]) { best[o] = d; hot[o] = v; }
+        }
       }
-      setHudState(on);
     }
-    if (i0 !== lastI) {   // the head passed one or more vertices: record them; a frame of 20 ms or more is a hitch
-      const live = lastI >= 0 && dt > 0;   // not the backfill on the first step
-      for (let i = Math.max(lastI + 1, iStart, i0 - WIN + 1); i <= i0; i++) {
-        const v = headVal(i, seed, fps);
-        win.push(v); if (win.length > WIN) win.shift();
-        if (v < HITCH) continue;
-        count++;
-        if (!live) continue;
-        flash = Math.min(1, Math.max(flash, 0.35 + v));
-        const hy = y0 + v * A;
-        ring(headX, hy, 0.5 + v);
-        burst(headX, hy, Math.round(10 + v * 55), [heat(v), [1, 0.85, 0.6]], 380 + v * 520, true, 1.1);
-        if (v > 0.35) glitch = Math.max(glitch, v);
-        emit('scene:hitch', { v });
+    const cut = Math.exp(-R / glow);
+    for (let x = 0; x < W; x++) {
+      const u = (x + 0.5) / s / fw - pad, k = Math.floor(u), m = u - k;
+      const vl = val(i0 + k) * (1 - m) + val(i0 + k + 1) * m, yl = yOf(vl), hl = heat(vl), fk = 0.6 + 0.8 * ss(0.15, 0.6, vl);
+      for (let r = 0; r < H; r++) {
+        const o = r * W + x, y = top - (r + 0.5) / s, d = Math.sqrt(best[o]);
+        const c = d < R ? (1.5 * (1 - ss(0.6, 1.7, d)) + 0.6 * Math.max(0, Math.exp(-d / glow) - cut)) * (1 + 0.9 * ss(0.2, 0.8, hot[o])) * alpha : 0;
+        if (c) { const q = heat(hot[o]); col[o * 3] = q[0] * c; col[o * 3 + 1] = q[1] * c; col[o * 3 + 2] = q[2] * c; }
+        if (tr === MAIN && y > y0 && y < yl) {
+          const q = (y - y0) / (yl - y0), f = (0.04 + 0.2 * q * q * q) * fk;
+          for (let j = 0; j < 3; j++) col[o * 3 + j] += hl[j] * f;
+        }
       }
-      lastI = i0;
     }
-
-    // the fix wave: every spike it passes breaks into sparks
-    const tt = ph - SW0, ttPrev = lastPh - SW0;
-    if (dt > 0 && tt > 0 && ttPrev < SWD && ph > lastPh) {
-      const xPrev = ttPrev <= 0 ? headX + 1 : frontX(ttPrev), xNow = tt >= SWD ? -80 : frontX(tt);
-      const iOf = (x) => t * fps + 4096 - (headX - x) / fw;
-      for (let i = Math.ceil(iOf(xNow)); i <= Math.floor(iOf(xPrev)); i++) {
-        const b = (i - 4096) / fps, bph = b - L * Math.floor(b / L), s = spike(i, seed) * (1 - birthCalm(bph));
-        if (s < 0.1 || isOn(bph) || b > t - tt || b < t - ph - (L - OFF0)) continue;
-        const x = frameX(i, fw, fps), v = baseV(i, seed) + s;
-        burst(x, y0 + v * A * 0.6, Math.round(6 + s * 40), [CYAN, heat(v)], 260 + s * 700, false, 0.9);
+    // bloom: bright parts, halved again and again, then added back up
+    const lv = [{ w: W, h: H, d: col }];
+    for (let k = 1; k <= 6 && lv[k - 1].w > 3 && lv[k - 1].h > 3; k++) {
+      const p = lv[k - 1], w = p.w >> 1, h = p.h >> 1, d = new Float32Array(w * h * 3);
+      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) for (let j = 0; j < 3; j++) {
+        const a = (2 * y * p.w + 2 * x) * 3 + j, v = (p.d[a] + p.d[a + 3] + p.d[a + p.w * 3] + p.d[a + p.w * 3 + 3]) / 4;
+        d[(y * w + x) * 3 + j] = k === 1 ? Math.max(0, v - 0.75) : v;
       }
-      if (tt < SWD) burst(xNow, y0 + rnd(0, A * 0.9), 3, [CYAN, [0.85, 0.97, 1]], 160, true, 0.8);
+      lv.push({ w, h, d });
     }
-    lastPh = ph;
-
-    flash *= Math.exp(-dt * 3.5);
-    pulse *= Math.exp(-dt * 1.1);
-    glitch *= Math.exp(-dt * 7);
-    shakeX = flash > 0.05 ? flash * 3 * Math.sin(t * 83) : 0;
-    shakeY = flash > 0.05 ? flash * 4 * Math.sin(t * 97) : 0;
-    warmth += ((on ? 0 : 0.55 + 0.45 * Math.min(1, flash)) - warmth) * (1 - Math.exp(-dt * 2.5));
-
-    const drift = mouse.seen ? 0 : 1;
-    const tx = mouse.tx + drift * 0.45 * Math.sin(t * 0.21), ty = mouse.ty + drift * 0.3 * Math.sin(t * 0.13 + 1);
-    mouse.x += (tx - mouse.x) * (1 - Math.exp(-dt * 2.5));
-    mouse.y += (ty - mouse.y) * (1 - Math.exp(-dt * 2.5));
-
-    for (const r of rings) r.age += dt;
-    while (rings.length && rings[0].age > 2.6) rings.shift();
-    for (let k = parts.length - 1; k >= 0; k--) {
-      const p = parts[k];
-      p.life += dt;
-      if (p.life >= p.max || p.y < -20) { parts[k] = parts[parts.length - 1]; parts.pop(); continue; }
-      const d = Math.exp(-dt * p.drag);
-      p.vx *= d; p.vy = p.vy * d - p.g * dt;
-      p.x += p.vx * dt; p.y += p.vy * dt;
-      if (p.y < 0 && p.vy < 0) { p.y = 0; p.vy *= -0.35; p.vx *= 0.7; }   // bounce on the near floor edge
+    const at = (l, x, y, j) => {   // bilinear, edges held
+      x = Math.min(l.w - 1, Math.max(0, x)); y = Math.min(l.h - 1, Math.max(0, y));
+      const x0 = x | 0, y0 = y | 0, x1 = Math.min(l.w - 1, x0 + 1), y1 = Math.min(l.h - 1, y0 + 1), fx = x - x0, fy = y - y0;
+      return (l.d[(y0 * l.w + x0) * 3 + j] * (1 - fx) + l.d[(y0 * l.w + x1) * 3 + j] * fx) * (1 - fy)
+        + (l.d[(y1 * l.w + x0) * 3 + j] * (1 - fx) + l.d[(y1 * l.w + x1) * 3 + j] * fx) * fy;
+    };
+    for (let k = lv.length - 2; k >= 1; k--) {
+      const d = lv[k], u = lv[k + 1];
+      for (let y = 0; y < d.h; y++) for (let x = 0; x < d.w; x++) {
+        const X = x / 2 - 0.25, Y = y / 2 - 0.25, o = (y * d.w + x) * 3;
+        for (let j = 0; j < 3; j++) d.d[o + j] += (2 * at(u, X, Y, j) + at(u, X - 1, Y, j) + at(u, X + 1, Y, j) + at(u, X, Y - 1, j) + at(u, X, Y + 1, j)) / 6;
+      }
     }
-    for (const m of motes) { m.x -= dt * 0.012 * m.z; if (m.x < -0.05) { m.x = 1.05; m.y = Math.random(); } m.p += dt * (0.6 + m.z); }
-
-    hudT -= dt;
-    if (hud && hudT <= 0) { hudT = 0.1; updateHud(); }
+    // tone, over the dark sky, without the padding. A calm tape fades out at its top edge.
+    const cw = Math.round(n * fw * s), cx = Math.round(pad * fw * s), out = new Uint8ClampedArray(cw * H * 4), SKY = [0.022, 0.034, 0.052], s0 = SKY.map(tone);
+    for (let r = 0; r < H; r++) {
+      const y = top - (r + 0.5) / s, floor = y < y0, f = floor ? y / y0 : 0, rm = Math.round((top - (2 * y0 - y)) * s - 0.5);
+      const edge = ss(0, 40, top - y);
+      for (let x = 0; x < cw; x++) {
+        const o = (r * cw + x) * 4, a = (r * W + x + cx) * 3, b = (Math.max(0, rm) * W + x + cx) * 3, X = (x + cx) / 2 - 0.25;
+        let m = 0;
+        for (let j = 0; j < 3; j++) {
+          let c = col[a + j] + 0.5 * at(lv[1], X, r / 2 - 0.25, j);
+          if (floor) c += col[b + j] * 0.16 * f * f * f + 0.3 * at(lv[1], X, rm / 2 - 0.25, j) * f * f;
+          const v = Math.max(0, tone((c + SKY[j]) * 1.05) - s0[j]) * edge;
+          out[o + j] = v * 255; if (v > m) m = v;
+        }
+        if (m > 0) { for (let j = 0; j < 3; j++) out[o + j] /= m; out[o + 3] = m * 255; }
+      }
+    }
+    return new ImageData(out, cw, H);
   }
 
-  // ---- the overlay card: every number comes from the same frames, over the current phase ----
-  // FPS and frame time: the mean of the last FPS_WIN frames (half a second of the graph). 1% low: the mean of the 3 slowest frames in the phase,
-  // 0.1% low: the slowest one. The FPS frames are part of the phase, so 0.1% low <= 1% low <= FPS always holds.
-  function updateHud() {
-    const n = win.length;
-    if (!n) return;
-    const recent = win.slice(-FPS_WIN), worst = win.slice().sort((a, b) => b - a);
-    const mean = (a) => a.reduce((x, y) => x + y, 0) / a.length;
-    const ms = mean(recent) * 100, fps = 1000 / ms;
-    const low1 = 1000 / (mean(worst.slice(0, 3)) * 100), low01 = 1000 / (worst[0] * 100);
-    O.fps.textContent = Math.round(fps);
-    O.ms.textContent = ms.toFixed(1);
-    O.low.textContent = Math.round(low1);
-    O.low01.textContent = Math.round(low01);
-    O.hitch.textContent = count;
-    hud.dataset.grade = fps < 60 ? 'bad' : fps < 90 ? 'warn' : 'good';
-    hud.dataset.low = low1 < 30 ? 'bad' : low1 < 60 ? 'warn' : 'good';
-    stats.hud = { on: wasOn, fps, ms, low1, low01, hitches: count, frames: n };
-    drawHudGraph();
+  // ---- the glows at the head, its flashes and the wave, as pictures ----
+  function glows(s) {
+    const cy = (k) => CYAN.map((c) => c * k), e = Math.exp, r = Math.hypot, k = Math.min(1, s);
+    const make = (w, h, f) => {   // f(x, y) in css px from the middle: linear light, tone mapped here
+      const W = Math.ceil(w * k), H = Math.ceil(h * k), d = new Uint8ClampedArray(W * H * 4);
+      for (let y = 0, o = 0; y < H; y++) for (let x = 0; x < W; x++, o += 4) {
+        const v = f((x + 0.5) / k - w / 2, (y + 0.5) / k - h / 2).map((q) => Math.max(0, tone(q + 0.03) - tone(0.03))), m = Math.max(...v);
+        if (m > 0) { for (let j = 0; j < 3; j++) d[o + j] = (v[j] / m) * 255; d[o + 3] = m * 255; }
+      }
+      return { image: new ImageData(d, W, H), w, h };
+    };
+    return {
+      head: make(200, 200, (x, y) => { const d = r(x, y), q = 2.4 * e(-d / 2.5) + 0.4 * e(-d / 18) + 0.13 * e(-d / 34) * ss(100, 60, d); return [0.61 * q, 0.87 * q, q]; }),
+      streak: make(1000, 8, (x, y) => { const q = e(-Math.abs(y) / 1.1) * e(-Math.abs(x) / 180) * ss(500, 380, Math.abs(x)); return [0.61 * q, 0.87 * q, q]; }),
+      warm: make(500, 500, (x, y) => WARM.map((c) => c * 0.5 * e(-r(x, y) / 110) * ss(250, 120, r(x, y)))),
+      cool: make(700, 700, (x, y) => cy(0.5 * e(-r(x, y) / 200) * ss(350, 150, r(x, y)))),
+      wave: make(640, 100, (x, y) => { const d = Math.abs(x + 120), q = 3 * e(-d / 1.6) + 0.7 * e(-d / 26) + (0.22 * e(-d / 170) + (x > -120 ? 0.07 : 0)) * ss(320, 150, Math.abs(x)); return cy(q * (0.2 + 0.8 * ss(-50, 5, y))); }),
+    };
   }
-  function setHudState(on) {
+
+  // ---- the scene: draws into its canvas and the card's small graph. One canvas for floor and spikes: two would show a seam ----
+  function Scene(canvas, graph, say, makeCanvas) {
+    const cg = canvas.getContext('2d'), gg = graph && graph.getContext('2d');
+    const raf = self.requestAnimationFrame ? (f) => self.requestAnimationFrame(f) : (f) => setTimeout(() => f(performance.now()), 16);
+    const T0 = 7;
+    let W = 1, H = 1, s = 1, y0 = 1, A = 1, lowH = 1, headX = 1, gen = 0, G = null;   // set by size()
+    let t = T0, S0 = Infinity, next = 0, lighter = false, begun = false, due = 0, shift = 0, freeze = false, level = 0, lastOn = null, lastI = -1, count = 0, win = [], hudT = 0;
+    let flash = 0, pulse = 0, glitch = 0, warmth = 0, headV = 0.09, running = false, last = 0, saidReady = false, loaded = false, sprites = null;
+    let tapes = [], spikes = [];   // per trace: calm loop, spiky span
+    const mouse = { x: 0, y: 0, tx: 0, ty: 0, seen: false }, rings = [], parts = [], perf = { n: 0, iv: 0, cost: 0 };
+
+    const span = () => !begun || t < S0 ? -1 : t - S0 - LOOP * Math.floor((t - S0) / LOOP);   // seconds since "off" began, -1 before the first
+    const front = (tt) => headX - (headX + 80) * ss(0, WAVE, tt);
+    const live = (i, tr, ph) => {   // a frame's value now: spikes the wave has passed are gone
+      const [fw, fps] = TRACES[tr], T = TRACES[tr], b = base(i, T);
+      if (ph < 0) return b;
+      const k = i - Math.round((t - ph) * fps), sp = spike(k, T);
+      if (!sp || ph < OFF) return b + sp;
+      const x = headX - (t * fps - i) * fw;
+      return ph > OFF + WAVE ? b : b + sp * (1 - ss(0, 40, x - front(ph - OFF)));
+    };
+
+    const put = (g, sp, x, y, a, w = sp.w, h = sp.h) => { if (a <= 0.004) return; g.globalAlpha = Math.min(1, a); g.drawImage(sp.image, x - w / 2, -y - h / 2, w, h); };
+
+    function size(m) {
+      W = m.w; H = m.h; G = m; s = m.s * (level ? 0.66 : 1); gen++;
+      y0 = H * m.Y0; A = H * m.AMP; headX = Math.round(W * (W < 700 ? 0.86 : 0.8));
+      lowH = Math.min(H, Math.ceil(y0 + 0.105 * A + 110));   // as far up as the calm line and its glow reach
+      canvas.width = Math.round(W * s); canvas.height = Math.round(H * s);
+      if (graph) { graph.width = m.gw; graph.height = m.gh; }
+      tapes = []; spikes = []; if (S0 < Infinity) next = S0 + LOOP * (1 + Math.floor((t - S0) / LOOP)); S0 = Infinity;
+      say({ bake: TRACES.map((_, tr) => ({ tr, s, y0, A, top: lowH, i0: 0, n: LOOP * TRACES[tr][1], off0: 1e9 })), glows: s, gen, kind: 'calm' });
+      plan();
+    }
+    // The first "off" comes FIRST seconds after the first picture. Its spikes are drawn ahead. S0 is a whole second, so that
+    // every loop meets the same frames of the calm tapes. After a new size, "off" comes when it would have come anyway.
+    function plan() {
+      if (S0 < Infinity || !G) return;
+      S0 = begun ? Math.max(Math.ceil(t + 2.5), next) : Math.max(Math.ceil(t), T0 + FIRST);
+      say({ bake: TRACES.map(([, fps, , amp], tr) => ({ tr, s, y0, A, top: Math.min(Math.ceil(H), Math.ceil(y0 + 1.08 * A * amp + 60)), i0: S0 * fps, n: Math.ceil(OFF * fps), off0: S0 * fps })), gen, kind: 'spikes' });
+    }
+    function tape(m) {
+      if (m.gen !== gen) return;
+      if (m.glows) { sprites = m.glows; return; }
+      (m.kind === 'calm' ? tapes : spikes)[m.tr] = { c: m.image, h: m.h };
+      if (freeze && ready(spikes)) { t = S0 + freeze.ph; warmth = freeze.ph < OFF ? 0.6 : 0; }
+    }
+    const ready = (a) => a.filter(Boolean).length === 3;
+
+    const rnd = (a, b) => a + Math.random() * (b - a);
+    function burst(x, y, n, cols, speed, up, life) {
+      if (level) n >>= 1;
+      for (let k = 0; k < n && parts.length < 480; k++) {
+        const a = up ? rnd(0.15, Math.PI - 0.15) : rnd(0, Math.PI * 2), v = speed * rnd(0.25, 1);
+        parts.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v + (up ? speed * 0.2 : 0), life: 0, max: life * rnd(0.5, 1.2),
+          size: rnd(0.9, 2.2), c: cols[k % cols.length], g: rnd(500, 900), drag: rnd(1.2, 2.4) });
+      }
+    }
+    const ring = (x, y, v) => { rings.push({ x, y, age: 0, v }); if (rings.length > 4) rings.shift(); };
+    const KC = css(CYAN), KW = css([0.8, 0.95, 1]), KH = css([1, 0.85, 0.6]);
+
+    function step(dt) {
+      t += dt;
+      if (!begun) {   // page not loaded or spikes not drawn at that moment: stay calm just until they are, then start at once
+        if (t >= S0 && loaded && ready(spikes)) { begun = true; shift += t - S0; t = S0; }
+      } else if (t >= S0 && t - dt < S0 && !ready(spikes)) S0 += LOOP;   // new size, not drawn yet: stay calm for another loop
+      const ph = span(), on = ph < 0 || ph >= OFF, u = t * FPS, i0 = Math.floor(u), f = u - i0;
+      headV = live(i0, MAIN, ph) * (1 - f) + live(i0 + 1, MAIN, ph) * f;
+      if (on !== lastOn) {   // the card starts over with each phase
+        const first = lastOn === null;
+        lastOn = on; count = 0; win = []; hudT = 0;
+        if (on && !first && dt) {
+          pulse = 1; ring(headX, y0 + headV * A, -1.6);
+          burst(headX, y0 + headV * A, 160, [KC, KW], 900, false, 1.3);
+          say({ ev: 'fix' });
+        }
+      }
+      if (i0 !== lastI) {
+        for (let i = Math.max(lastI + 1, i0 - 130); i <= i0; i++) {
+          const T = TRACES[MAIN], k = i - Math.round((t - ph) * FPS), v = base(i, T) + (ph < 0 ? 0 : spike(k, T));
+          if (ph >= 0 && (on ? k < OFF * FPS : k < 0)) continue;
+          win.push(v); if (win.length > 200) win.shift();
+          if (v < HITCH) continue;
+          count++;
+          if (!dt || lastI < 0) continue;
+          flash = Math.min(1, Math.max(flash, 0.35 + v));
+          const y = y0 + v * A;
+          ring(headX, y, 0.5 + v);
+          burst(headX, y, Math.round(10 + v * 55), [css(heat(v)), KH], 380 + v * 520, true, 1.1);
+          if (v > 0.35) glitch = Math.max(glitch, v);
+          say({ ev: 'hitch', v });
+        }
+        lastI = i0;
+      }
+      const tt = ph - OFF;
+      if (dt && tt > 0 && tt - dt < WAVE) {   // the wave breaks each spike it passes into sparks
+        const x1 = front(Math.max(0, tt - dt)), x0 = front(Math.min(WAVE, tt)), k0 = Math.round((t - ph) * FPS);
+        for (let i = Math.ceil(u - (headX - x0) / FW); i <= u - (headX - x1) / FW; i++) {
+          const v = spike(i - k0, TRACES[MAIN]);
+          if (v >= 0.1) burst(headX - (u - i) * FW, y0 + v * A * 0.6, Math.round(6 + v * 40), [KC, css(heat(v))], 260 + v * 700, false, 0.9);
+        }
+        burst(x0, y0 + rnd(0, A * 0.9), 3, [KC, KW], 160, true, 0.8);
+      }
+      flash *= Math.exp(-dt * 3.5); pulse *= Math.exp(-dt * 1.1); glitch *= Math.exp(-dt * 7);
+      warmth += ((on ? 0 : 0.55 + 0.45 * Math.min(1, flash)) - warmth) * (1 - Math.exp(-dt * 2.5));
+      const drift = mouse.seen ? 0 : 1, ease = 1 - Math.exp(-dt * 2.5);
+      mouse.x += (mouse.tx + drift * 0.45 * Math.sin(t * 0.21) - mouse.x) * ease;
+      mouse.y += (mouse.ty + drift * 0.3 * Math.sin(t * 0.13 + 1) - mouse.y) * ease;
+      for (const r of rings) r.age += dt;
+      while (rings.length && rings[0].age > 2.6) rings.shift();
+      for (let k = parts.length - 1; k >= 0; k--) {
+        const p = parts[k], d = Math.exp(-dt * p.drag);
+        p.life += dt;
+        if (p.life >= p.max) { parts[k] = parts[parts.length - 1]; parts.pop(); continue; }
+        p.vx *= d; p.vy = p.vy * d - p.g * dt; p.x += p.vx * dt; p.y += p.vy * dt;
+        if (p.y < 0 && p.vy < 0) { p.y = 0; p.vy *= -0.35; p.vx *= 0.7; }
+      }
+      hudT -= dt;
+      if (hudT <= 0) { hudT = 0.1; card(on, ph); }
+    }
+
+    // FPS and frame time: the mean of the last half second. 1% low: the 3 slowest frames of the phase, 0.1% low: the slowest.
+    function card(on, ph) {
+      if (!win.length) return;
+      const mean = (a) => a.reduce((x, y) => x + y, 0) / a.length, worst = win.slice().sort((a, b) => b - a), ms = mean(win.slice(-10)) * 100;
+      say({ card: { on, fps: 1000 / ms, ms, low: 10 / mean(worst.slice(0, 3)), low01: 10 / worst[0], hitch: count }, warmth });
+      if (!gg) return;
+      const w = graph.width, h = graph.height, N = 90, bw = w / N, d = Math.max(1, Math.round(w / 304));
+      gg.clearRect(0, 0, w, h); gg.fillStyle = 'rgba(160,190,220,0.22)';
+      for (let x = 0; x < w; x += 6 * d) gg.fillRect(x, h - (HITCH / 0.6) * h, 3 * d, d);
+      for (let k = 0; k < N; k++) {
+        const v = live(lastI - (N - 1 - k), MAIN, ph), bh = Math.max(2 * d, Math.min(1, v / 0.6) * h);
+        gg.fillStyle = v < 0.14 ? KC : css(heat(v)); gg.fillRect(k * bw, h - bh, Math.max(1, bw - d), bh);
+      }
+    }
+
+    // copy a stretch of tape: x0 is where the tape's first pixel sits, only [xa, xb) is drawn. The graph fades to the left.
+    const fade = (x) => (0.25 + 0.75 * ss(0, 0.45 * W, x)) * (0.93 - 0.55 * (x / W - 0.5) ** 2);
+    function copy(g, tp, x0, xa, xb, yo, dim, hx) {
+      const P = Math.round(x0 * s), up = canvas.height - tp.c.height - Math.round(yo * s), dy = Math.max(0, up), r0 = Math.max(0, -up), rh = Math.min(tp.c.height - r0, canvas.height - dy);
+      if (rh <= 0) return;
+      for (let x = Math.max(xa, 0); x < xb;) {
+        const q = x >= hx - 40 ? 4 : x < 0.45 * W ? 24 : 120, nx = Math.min(xb, x < hx - 40 ? Math.min(hx - 40, x + q - mod(x, q)) : x + q), a = Math.round(x * s), b = Math.round(nx * s);
+        const sx = Math.max(0, a - P), w = Math.min(b - a, tp.c.width - sx);
+        g.globalAlpha = dim * fade((x + nx) / 2) * ss(hx + 2, hx - 30, x);   // soft at the head
+        if (w > 0) g.drawImage(tp.c, sx, r0, w, rh, a, dy, w, rh);
+        x = nx;
+      }
+    }
+
+    function paint(g) {
+      const ph = span(), tt = ph - OFF, tint = CYAN.map((c, k) => c + (WARM[k] - c) * warmth);
+      g.setTransform(1, 0, 0, 1, 0, 0); g.globalCompositeOperation = 'source-over'; g.globalAlpha = 1;
+      g.clearRect(0, 0, g.canvas.width, g.canvas.height);
+      g.globalCompositeOperation = 'lighter'; g.imageSmoothingEnabled = false;
+      const sh = flash > 0.05 && !level ? flash : 0, qx = sh * 3 * Math.sin(t * 83), qy = sh * 4 * Math.sin(t * 97);
+      g.globalCompositeOperation = 'screen';
+      TRACES.forEach(([fw, fps, , , , , , par], tr) => {
+        const dim = tr === MAIN ? 1 : 0.75;
+        const hx = headX - mouse.x * par + qx, yo = mouse.y * par * 0.4 + qy, X = (i) => hx - (t * fps - i) * fw, lp = LOOP * fps, tw = lp * fw;
+        let a = 1e9, b = 1e9;   // the stretch the spiky tape covers
+        if (ph >= 0 && tt < WAVE && spikes[tr]) { a = X((t - ph) * fps); b = Math.min(hx, a + spikes[tr].c.width / s); if (tt > 0) b = Math.min(b, Math.max(a, front(tt))); }
+        for (let k = Math.floor(t * fps / lp); X(k * lp) > -tw; k--) {
+          const x = X(k * lp), e = Math.min(hx, x + tw);
+          if (tapes[tr]) { copy(g, tapes[tr], x, x, Math.min(e, a), yo, dim, hx); if (b < e) copy(g, tapes[tr], x, Math.max(x, b), e, yo, dim, hx); }
+          if (x <= 0) break;
+        }
+        if (a < hx) copy(g, spikes[tr], a, a, b, yo, dim, hx);
+      });
+      g.globalCompositeOperation = 'lighter';
+      g.setTransform(s, 0, 0, s, qx * s, canvas.height - qy * s); g.imageSmoothingEnabled = true;
+      const hy = y0 + headV * A;
+      floor(g, tint, tt);
+      if (tt > 0 && tt < WAVE + 0.6) put(g, sprites.wave, (tt < WAVE ? front(tt) : -80) + 120, H / 2, (1 - ss(WAVE * 0.6, WAVE + 0.5, tt)) * ss(0, 0.06, tt), 640, H);
+      put(g, sprites.head, headX, hy, 1);
+      const k = 0.35 + 1.4 * flash + 1.6 * pulse;
+      put(g, sprites.streak, headX, hy, k, 1000 * (1 + pulse)); put(g, sprites.streak, headX, hy, k - 1, 1000 * (1 + pulse));
+      put(g, sprites.warm, headX, hy, flash); put(g, sprites.cool, headX, hy, pulse);
+      for (const [v, c] of [[flash, WARM], [pulse, CYAN]]) if (v > 0.02) { g.globalAlpha = Math.min(1, v * 0.5); g.fillStyle = css(c); g.fillRect(headX - 1.5, -y0 - A, 3, A); }
+      for (const r of rings) {
+        const rad = 20 + 1500 * (1 - Math.exp(-r.age * 2.2)), a = Math.min(1, Math.abs(r.v) * Math.exp(-r.age * 1.9));
+        if (a < 0.02) continue;
+        g.strokeStyle = css(r.v > 0 ? WARM : CYAN); g.beginPath(); g.ellipse(r.x, -r.y, rad, rad / 1.25, 0, 0, 6.2832);
+        g.globalAlpha = a * 0.75; g.lineWidth = 2.6; g.stroke();
+        if (!level) for (const [w, k] of [[9, 0.17], [26, 0.09], [64, 0.05]]) { g.globalAlpha = a * k; g.lineWidth = w; g.stroke(); }   // its glow
+      }
+      g.lineCap = 'round';
+      for (const p of parts) {
+        const q = 1 - p.life / p.max, vx = p.vx * 0.022, vy = p.vy * 0.022;
+        g.globalAlpha = Math.min(1, q * q * 1.6); g.strokeStyle = p.c; g.lineWidth = p.size * 1.5;
+        g.beginPath(); g.moveTo(p.x - vx, -p.y + vy); g.lineTo(p.x + vx + 0.1, -p.y - vy); g.stroke();
+      }
+    }
+    // the floor's moving lines, and the horizon. The still lines across are in the sky pictures.
+    function floor(g, tint, tt) {
+      const vx = headX * 0.55 + mouse.x * 80, off = mod((t + shift) * SPEED / 150, 1), n = Math.ceil(W / 24);
+      g.beginPath();
+      for (let k = -n; k <= n; k++) {
+        const a = (k - off) * 150, v = Math.max(0.1, Math.min(1, (a > 0 ? W - vx : vx) / Math.abs(a || 1)));
+        g.moveTo(vx + a * 0.1, -y0 * 0.9); g.lineTo(vx + a * v, -y0 * (1 - v));
+      }
+      const gr = g.createLinearGradient(0, -y0, 0, 0);
+      gr.addColorStop(0.1, css(tint, 0));
+      for (const v of [0.18, 0.3, 1]) gr.addColorStop(v, css(tint, 0.38 * ss(0, 0.3, v)));
+      g.lineWidth = 1; g.globalAlpha = 1; g.strokeStyle = gr; g.stroke();
+      const near = g.createRadialGradient(headX, -y0, 0, headX, -y0, 170);
+      near.addColorStop(0, css(tint, 0.2)); near.addColorStop(0.4, css(tint, 0.12)); near.addColorStop(1, css(tint, 0));
+      g.strokeStyle = near; g.stroke();
+      if (tt > 0 && tt < WAVE + 0.6) {
+        const x = tt < WAVE ? front(tt) : -80, e = 1 - ss(WAVE * 0.6, WAVE + 0.5, tt), w = g.createLinearGradient(x - 200, 0, x + 200, 0);
+        w.addColorStop(0, css(CYAN, 0)); w.addColorStop(0.5, css(CYAN, 0.9 * e)); w.addColorStop(1, css(CYAN, 0)); g.strokeStyle = w; g.stroke();
+      }
+      const far = g.createLinearGradient(0, -y0, 0, -y0 * 0.45);   // the far floor, where the lines are too dense to draw
+      far.addColorStop(0, css(tint, 0.05)); far.addColorStop(0.22, css(tint, 0.16)); far.addColorStop(0.5, css(tint, 0.09)); far.addColorStop(1, css(tint, 0));
+      g.globalAlpha = 1; g.fillStyle = far; g.fillRect(0, -y0, W, y0 * 0.55);
+      g.fillStyle = css(tint); g.globalAlpha = 0.6; g.fillRect(0, -y0 - 0.75, W, 1.5);
+    }
+    let tmp = null;
+    function tear() {   // a big hitch tears the picture above the calm line for a few frames
+      if (glitch < 0.05 || level) return;
+      const w = canvas.width, h = canvas.height - Math.round(lowH * s), tick = Math.floor(t * 30), bh = Math.ceil((H * s) / 40);
+      if (h < 1) return;
+      if (!tmp || tmp.width !== w || tmp.height !== h) tmp = makeCanvas(w, h);
+      const g = tmp.getContext('2d'); g.globalCompositeOperation = 'copy'; g.drawImage(canvas, 0, 0);
+      cg.setTransform(1, 0, 0, 1, 0, 0); cg.globalCompositeOperation = 'source-over'; cg.globalAlpha = 1;
+      // counted from the calm line up, so that no strip there is cut to a thin line
+      for (let b = 0; b * bh < h; b++) if (hash(b * 7 + tick * 131) > 0.8) {
+        const y = Math.max(0, h - (b + 1) * bh), n = h - b * bh - y;
+        cg.clearRect(0, y, w, n); cg.drawImage(tmp, 0, y, w, n, (hash(b + tick * 17) - 0.5) * 0.03 * glitch * w, y, w, n);
+      }
+    }
+
+    function draw() { paint(cg); tear(); }
+    // A browser builds its graphics shaders the first time something is drawn, and that can take longer than a frame. So the
+    // wave is drawn once out of sight while the still picture is up, and not for the first time when it is due.
+    function rehearse() {
+      const c = makeCanvas(canvas.width, canvas.height), g = c.getContext('2d'), keep = [t, S0, pulse, flash, headV, begun];
+      begun = true; pulse = 1; ring(headX, y0, -1.6); burst(headX, y0, 40, [KC, KW], 900, false, 1.3);
+      let c0 = 0;
+      for (const tt of [0.05, 0.6, 0.7]) {
+        if (tt === 0.7) c0 = performance.now();
+        S0 = t - OFF - tt; rings[0].age = tt;
+        paint(g); cg.globalAlpha = 0.01; cg.drawImage(c, 0, 0);
+      }
+      [t, S0, pulse, flash, headV, begun] = keep; rings.length = parts.length = 0;
+      return performance.now() - c0;   // one whole frame, with everything built
+    }
+    // Until the first "off" the line follows the real clock: it starts where the still picture stands, a moment after that
+    // picture, and runs a little faster to be there on time.
+    function lead(iv) {
+      if (!due) return iv;
+      const left = due - (performance.timeOrigin + performance.now()) / 1000 + iv, need = S0 - t;
+      if (left <= 0 || need <= 0) return Math.max(iv, need);
+      if (need > left * 2) { shift -= need - left; t = S0 - left; return iv; }
+      return iv * need / left;
+    }
+    function frame(now) {
+      if (!running) return;
+      raf(frame);
+      if (!ready(tapes) || !sprites) return;
+      if (last && now - last < (level || lighter ? 30 : 14)) return;   // 60 a second at most, 30 in the lighter form
+      if (!saidReady && IN_WORKER && !level) {   // a frame that takes this long can never make 60 a second: the lighter form from the start, still behind the still picture
+        const took = rehearse(); say({ took });
+        if (took > SLOW) { level = 1; size(G); say({ level }); return; }
+      }
+      const c0 = performance.now(), iv = last ? now - last : 0;
+      last = now;
+      if (!(freeze && t > 1e3)) step(freeze ? (ready(spikes) ? 0 : 1e-4) : begun ? Math.min(0.05, iv / 1000) : lead(iv / 1000));
+      draw();
+      if (!saidReady) { saidReady = true; say({ ready: true }); }
+      if (loaded && !freeze && ready(spikes) && iv && iv < 1000) watch(iv, performance.now() - c0);
+      if (lighter) down();
+    }
+    // two slow seconds in a row, and the scene gets lighter
+    function watch(iv, cost) {
+      perf.n++; perf.iv += iv; perf.cost += cost; perf.max = Math.max(perf.max || 0, cost);
+      if (perf.iv < 1000) return;
+      const pace = perf.iv / perf.n, slow = pace > (level || lighter ? 45 : 22) || perf.cost / perf.n > (level ? 20 : 12);
+      perf.bad = slow ? (perf.bad || 0) + 1 : 0;
+      say({ perf: { fps: 1000 * perf.n / perf.iv, cost: perf.cost / perf.n, max: perf.max, level } });
+      perf.n = perf.iv = perf.cost = perf.max = 0;
+      if (perf.bad < 2) return;
+      perf.bad = 0;
+      if (lighter && pace > 45) { running = false; say({ still: true }); return; }   // even at half the frames
+      lighter = true;
+    }
+    // Down one step, but never in the middle of an "off": the card would jump
+    function down() {
+      const ph = span();
+      if (!begun || (ph >= 0 && ph < OFF + WAVE + 0.6)) return;   // until then only half the frames
+      lighter = false; perf.bad = 0;
+      if (level) { running = false; say({ still: true }); return; }
+      level = 1; size(G); say({ level });
+    }
+    return (m) => {
+      if (m.size) size(m.size);
+      if (m.tape) tape(m.tape);
+      if (m.loaded) loaded = true;
+      if (m.first) due = m.first + FIRST;
+      if (m.slow && ready(spikes)) lighter = true;
+      if (m.freeze) { freeze = m.freeze; begun = true; }
+      if (m.mouse) { mouse.seen = true; [mouse.tx, mouse.ty] = m.mouse; }
+      if ('run' in m && m.run !== running) { running = m.run; last = 0; if (running) raf(frame); }
+    };
+  }
+
+  // ---- worker side: one worker draws the scene, a second one bakes the tapes so that the line never waits ----
+  if (IN_WORKER) {
+    let scene = null;
+    self.onmessage = async ({ data: m }) => {
+      if (m.bake) {
+        if (m.glows) {
+          const g = glows(m.glows);
+          for (const k in g) g[k].image = await createImageBitmap(g[k].image);
+          self.postMessage({ tape: { glows: g, gen: m.gen } }, Object.values(g).map((x) => x.image));
+        }
+        for (const b of m.bake) {
+          const d = bake(b), image = await createImageBitmap(d);
+          self.postMessage({ tape: { tr: b.tr, kind: m.kind, gen: m.gen, image, h: b.top } }, [image]);
+        }
+      } else if (m.init) scene = Scene(...m.init, (x) => self.postMessage(x), (w, h) => new OffscreenCanvas(w, h));
+      else scene(m);
+    };
+    return;
+  }
+
+  // ---- page side ----
+  const canvas = document.querySelector('canvas.scene');
+  if (!canvas || !window.Worker || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const stage = canvas.parentElement, band = canvas.dataset.variant === 'band', hud = document.querySelector('[data-overlay]');
+  const src = document.currentScript.src, warm = document.createElement('div'), graph = hud && hud.querySelector('canvas');
+  const dust = document.createElement('div');
+  warm.className = 'sky-warm'; dust.className = 'dust';
+  canvas.before(warm, dust);
+  const O = {}; if (hud) for (const e of hud.querySelectorAll('[data-o]')) O[e.dataset.o] = e;
+  const text = (e, v) => { v = String(v); if (e && e.firstChild.data !== v) e.firstChild.data = v; };
+  const stats = window.__bg = { mode: '' };
+
+  function card(c) {
     if (!hud) return;
-    hud.classList.toggle('on', on);
-    O.state.textContent = on ? 'SCSKiller on' : 'SCSKiller off';
-    O.cache.textContent = on ? 'warm' : 'cold';
-    O.hitch.textContent = count;
+    text(O.fps, Math.round(c.fps)); text(O.ms, c.ms.toFixed(1)); text(O.low, Math.round(c.low)); text(O.low01, Math.round(c.low01)); text(O.hitch, c.hitch);
+    text(O.state, c.on ? 'SCSKiller on' : 'SCSKiller off'); text(O.cache, c.on ? 'warm' : 'cold');
+    hud.classList.toggle('on', c.on);
+    const g = c.fps < 60 ? 'bad' : c.fps < 90 ? 'warn' : 'good', l = c.low < 30 ? 'bad' : c.low < 60 ? 'warn' : 'good';
+    if (hud.dataset.grade !== g) hud.dataset.grade = g;
+    if (hud.dataset.low !== l) hud.dataset.low = l;
   }
-  // the mini graph: the last GRAPH_N frames exactly as the big trace draws them (so the fix wave clears it too)
-  function drawHudGraph() {
-    const w0 = hudCanvas.clientWidth, h0 = hudCanvas.clientHeight;
-    if (!w0) return;
-    const d = Math.min(2, window.devicePixelRatio || 1);
-    if (hudCanvas.width !== Math.round(w0 * d)) { hudCanvas.width = Math.round(w0 * d); hudCanvas.height = Math.round(h0 * d); }
-    const w = hudCanvas.width, h = hudCanvas.height, bw = w / GRAPH_N, [fw, fps, seed] = MAIN, top = 0.6;   // 60 ms at the top
-    hg.clearRect(0, 0, w, h);
-    hg.fillStyle = 'rgba(160,190,220,0.22)';
-    for (let x = 0; x < w; x += 6 * d) hg.fillRect(x, h - (HITCH / top) * h, 3 * d, d);   // the 20 ms line
-    for (let k = 0; k < GRAPH_N; k++) {
-      const i = lastI - (GRAPH_N - 1 - k), v = frameV(i, seed, fps, fw), bh = Math.max(2 * d, Math.min(1, v / top) * h);
-      hg.fillStyle = `rgb(${heat(v).map((x) => Math.round(Math.min(1, x) * 255))})`;
-      hg.fillRect(k * bw, h - bh, Math.max(1, bw - d), bh);
-    }
+  const baker = new Worker(src);
+  let tell, warmth = 0;
+  baker.onmessage = ({ data }) => tell(data, data.tape.glows ? Object.values(data.tape.glows).map((g) => g.image) : [data.tape.image]);
+  function heard(m) {
+    if (m.bake) baker.postMessage(m);
+    if (m.card) card(m.card);
+    if ('warmth' in m && Math.abs(m.warmth - warmth) > 0.01) warm.style.opacity = warmth = +m.warmth.toFixed(2);
+    if (m.ev) document.dispatchEvent(new CustomEvent('scene:' + m.ev, { detail: { v: m.v } }));
+    if (m.ready) { stage.classList.add('live'); if (hud) hud.classList.add('live-card'); }
+    if (m.took) stats.took = m.took;
+    if (m.perf) stats.perf = m.perf;
+    if (m.level) { dust.remove(); pace.n = pace.sum = pace.bad = 0; }
+    if (m.still) { document.documentElement.classList.add('still'); stage.classList.remove('live'); dust.remove(); warm.style.opacity = 0.004; stats.mode = 'still'; baker.terminate(); card({ on: true, fps: 111, ms: 9, low: 96, low01: 95, hitch: 0 }); }
   }
-
-  // particle instances: x, y, vx, vy (css px), r, g, b, size
-  const inst = new Float32Array((MAX_PARTS + motes.length) * 8);
-  function packParticles(W, H) {
-    let n = 0;
-    for (const p of parts) {
-      const k = 1 - p.life / p.max, a = k * k * 2.4, o = n * 8;
-      inst[o] = p.x; inst[o + 1] = p.y; inst[o + 2] = p.vx; inst[o + 3] = p.vy;
-      inst[o + 4] = p.c[0] * a; inst[o + 5] = p.c[1] * a; inst[o + 6] = p.c[2] * a; inst[o + 7] = p.size;
-      n++;
-    }
-    const tint = [CYAN[0] + (WARM[0] - CYAN[0]) * warmth, CYAN[1] + (WARM[1] - CYAN[1]) * warmth, CYAN[2] + (WARM[2] - CYAN[2]) * warmth];
-    for (const m of motes) {
-      const o = n * 8, a = (0.12 + 0.18 * (0.5 + 0.5 * Math.sin(m.p))) * m.z;
-      inst[o] = m.x * W - mouse.x * 40 * m.z; inst[o + 1] = H * (0.08 + m.y * 0.92) + mouse.y * 16 * m.z;
-      inst[o + 2] = -30 * m.z; inst[o + 3] = 0;
-      inst[o + 4] = tint[0] * a; inst[o + 5] = tint[1] * a; inst[o + 6] = tint[2] * a; inst[o + 7] = 0.6 + 1.6 * m.z;
-      n++;
-    }
-    return n;
-  }
-
-  // ---- WebGL2 ----
-  const VS = `#version 300 es
-void main(){ vec2 p = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2); gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0); }`;
-  const traceCall = ([fw, fps, seed, amp, alpha, glow, reach, par], fill) =>
-    `col += trace(p, ${fw.toFixed(1)}*S, ${fps.toFixed(1)}, ${seed}u, y0 + M.y*${(par * 0.4).toFixed(1)}*S, A*${amp.toFixed(2)}, ${reach}, ${glow.toFixed(1)}*S, ${alpha.toFixed(2)}, HX - M.x*${par.toFixed(1)}*S, ${fill});`;
-  const SCENE_FS = `#version 300 es
-precision highp float; precision highp int;
-uniform vec2 R, M; uniform float T, S, HX, HV, F, P, W;
-uniform vec4 RG[4];
-out vec4 o;
-const float L = ${L.toFixed(1)}, SW0 = ${SW0.toFixed(1)}, SWD = ${SWD.toFixed(2)}, OFF0 = ${OFF0.toFixed(1)}, OFF1 = ${OFF1.toFixed(1)};
-const vec3 CY = vec3(0.30, 0.76, 1.0), WM = vec3(1.0, 0.42, 0.25);
-float hash(uint x){ x^=x>>16u; x*=0x7feb352du; x^=x>>15u; x*=0x846ca68bu; x^=x>>16u; return float(x)*(1.0/4294967295.0); }
-float frontX(float tt){ return HX - (HX + 80.0*S) * smoothstep(0.0, SWD, tt); }
-float calmOf(float b, float x){
-  float n = floor(b / L), ph = b - n*L;
-  if (ph >= SW0 && ph < OFF0) return 1.0;
-  float c0 = ph < SW0 ? 0.0 : 1.0 - smoothstep(OFF0, OFF1, ph);
-  float tt = T - ((ph < SW0 ? n : n + 1.0)*L + SW0);
-  if (tt <= 0.0) return c0;
-  if (tt >= SWD) return 1.0;
-  return mix(c0, 1.0, smoothstep(0.0, 40.0*S, x - frontX(tt)));
-}
-float frameV(uint i, uint seed, float fps, float x){
-  uint k = i*3u + seed;
-  float r = hash(k+1u), h = hash(k+2u);
-  float s = r > 0.93 ? 0.18 + 0.8*h*h : (r > 0.84 ? 0.06 + 0.1*h : 0.0);
-  return 0.075 + 0.03*hash(k) + s*(1.0 - calmOf((float(i) - 4096.0)/fps, x));
-}
-float seg(vec2 p, vec2 a, vec2 b){ vec2 pa=p-a, ba=b-a; float h=clamp(dot(pa,ba)/dot(ba,ba),0.0,1.0); return length(pa-ba*h); }
-vec3 heat(float v){
-  vec3 c = mix(CY, vec3(1.0,0.71,0.33), smoothstep(0.14,0.30,v));
-  return mix(c, vec3(1.0,0.33,0.28), smoothstep(0.40,0.75,v));
-}
-vec3 trace(vec2 p, float fw, float fps, uint seed, float y0, float A, int reach, float glow, float alpha, float hx, bool fill){
-  float u = (p.x - hx)/fw + T*fps + 4096.0;
-  float i0 = floor(u);
-  float xa = (i0 - float(reach) - u)*fw + p.x;
-  uint ia = uint(i0) - uint(reach);
-  float va = frameV(ia, seed, fps, xa);
-  vec2 a = vec2(xa, y0 + va*A);
-  float best = 1e9, bv = 0.0, yl = -1.0, vl = 0.0;
-  for (int k = 0; k <= 2*reach; k++) {
-    if (xa >= hx) break;
-    float xb = xa + fw; uint ib = ia + 1u;
-    float vb = frameV(ib, seed, fps, xb);
-    vec2 b = vec2(xb, y0 + vb*A);
-    vec2 bc = xb > hx ? mix(a, b, (hx - xa)/fw) : b;
-    float d = seg(p, a, bc);
-    if (d < best) { best = d; bv = max(va, vb); }
-    if (p.x >= xa && p.x < min(xb, hx)) { float m = (p.x - xa)/fw; yl = mix(a.y, b.y, m); vl = mix(va, vb, m); }
-    a = b; va = vb; xa = xb; ia = ib;
-  }
-  float hot = 1.0 + 0.9*smoothstep(0.2, 0.8, bv);
-  float core = 1.0 - smoothstep(0.6*S, 1.7*S, best);
-  float fade = mix(0.25, 1.0, smoothstep(0.0, 0.45*R.x, p.x));
-  float halo = max(0.0, exp(-best/glow) - exp(-float(reach)*fw/glow));
-  vec3 c = heat(bv) * (1.5*core + 0.6*halo) * hot;
-  if (fill && yl > y0 && p.y > y0 && p.y < yl) {
-    float k = (p.y - y0)/(yl - y0);
-    c += heat(vl) * (0.04 + 0.2*k*k*k) * (0.6 + 0.8*smoothstep(0.15, 0.6, vl));
-  }
-  return c * alpha * fade;
-}
-void main(){
-  vec2 p = gl_FragCoord.xy, q = p/R;
-  float y0 = ${Y0}*R.y, A = ${AMP}*R.y;
-  vec3 tint = mix(CY, WM, W);
-  // sky: deep gradient, a horizon glow that warms with stutter, a nebula behind the head
-  vec3 col = mix(vec3(0.010, 0.014, 0.024), vec3(0.018, 0.026, 0.045), q.y);
-  col += tint * 0.06 * exp(-abs(p.y - y0)/(0.16*R.y));
-  col += tint * 0.09 * exp(-length((p - vec2(HX - M.x*40.0*S, y0 + 0.35*A)) * vec2(0.6, 1.0))/(0.45*R.y));
-  col += vec3(0.20, 0.10, 0.45) * 0.035 * exp(-length(p - vec2(0.15*R.x + M.x*60.0*S, 0.85*R.y))/(0.5*R.y));
-  if (p.y >= y0) {
-    // one faint time line per second, scrolling with the graph; a dashed line at 20 ms, the hitch threshold
-    float gx = (p.x - HX)/(${SPEED.toFixed(1)}*S) + T;
-    float d = abs(fract(gx + 0.5) - 0.5) * ${SPEED.toFixed(1)}*S;
-    col += vec3(0.5, 0.62, 0.78) * 0.05 * (1.0 - smoothstep(0.0, S, d)) * (1.0 - smoothstep(y0, y0 + 1.1*A, p.y));
-    float dash = step(0.5, fract(p.x/(10.0*S)));
-    float l1 = 1.0 - smoothstep(0.0, S, abs(p.y - (y0 + ${HITCH.toFixed(2)}*A)));
-    col += vec3(0.55, 0.65, 0.78) * 0.14 * dash * l1;
+  if (canvas.transferControlToOffscreen && window.OffscreenCanvas) {
+    stats.mode = 'worker';
+    const w = new Worker(src), cs = [canvas, graph].map((c) => c && c.transferControlToOffscreen());
+    w.onmessage = ({ data }) => heard(data);
+    w.onerror = () => heard({ still: true });
+    tell = (m, tr = []) => w.postMessage(m, tr);
+    tell({ init: cs }, cs.filter(Boolean));
   } else {
-    // the floor: a perspective grid that scrolls with the graph and reflects it (reflection in the composite)
-    float v = (y0 - p.y)/y0;
-    float vpx = HX*0.55 + M.x*80.0*S;
-    vec2 g = vec2((p.x - vpx)/(max(v, 0.002)*150.0*S) + T*${(SPEED / 150).toFixed(4)}, 0.6/max(v, 0.002));
-    vec2 w = fwidth(g);
-    vec2 gl = abs(fract(g - 0.5) - 0.5) / max(w, 1e-4);
-    float line = (1.0 - min(min(gl.x, gl.y), 1.0)) * smoothstep(0.0, 0.3, v);
-    col = vec3(0.006, 0.009, 0.016) + tint * 0.04 * (1.0 - v);
-    float lit = exp(-length(vec2((p.x - HX)/3.5, p.y - y0))/(70.0*S));
-    col += line * tint * (0.16 + 0.9*lit + 1.2*F*lit);
-    float tt = mod(T, L) - SW0;
-    if (tt > 0.0 && tt < SWD + 0.6) {
-      float xf = tt < SWD ? frontX(tt) : -80.0*S;
-      float env = 1.0 - smoothstep(SWD*0.6, SWD + 0.5, tt);
-      col += CY * env * (line * 1.6 + 0.12) * exp(-abs(p.x - xf)/(70.0*S)) * (0.3 + v);
-    }
-  }
-  // baseline
-  col += tint * 0.5 * (1.0 - smoothstep(0.0, 1.2*S, abs(p.y - y0)));
-  if (p.y < y0 + 1.15*A + 80.0*S && p.x < HX + 60.0*S) {
-    ${traceCall(FAR, 'false')}
-    ${traceCall(GHOST, 'false')}
-    ${traceCall(MAIN, 'true')}
-  }
-  // write head: a hot point and an anamorphic streak; hitches flash warm, the fix pulses cyan
-  vec2 h = vec2(HX, y0 + HV*A);
-  vec2 dh2 = p - h; float dh = length(dh2);
-  vec3 hc = mix(heat(HV), vec3(1.0), 0.45);
-  col += hc * (2.4*exp(-dh/(2.5*S)) + 0.4*exp(-dh/(18.0*S)));
-  col += hc * (0.35 + 1.4*F + 1.6*P) * exp(-abs(dh2.y)/(1.1*S)) * exp(-abs(dh2.x)/((180.0 + 300.0*P)*S));
-  float bandY = smoothstep(y0 - 6.0*S, y0, p.y) * (1.0 - smoothstep(y0 + 0.9*A, y0 + 1.3*A, p.y));
-  col += WM * F * (0.5*exp(-dh/(110.0*S)) + 0.5*bandY*exp(-abs(p.x - HX)/(2.5*S)));
-  col += CY * P * (0.5*exp(-dh/(200.0*S)) + 0.8*bandY*exp(-abs(p.x - HX)/(3.0*S)));
-  // the fix wave
-  float tt = mod(T, L) - SW0;
-  if (tt > 0.0 && tt < SWD + 0.6) {
-    float xf = tt < SWD ? frontX(tt) : -80.0*S;
-    float env = (1.0 - smoothstep(SWD*0.6, SWD + 0.5, tt)) * smoothstep(0.0, 0.06, tt);
-    float dx = p.x - xf, mask = 1.0 - 0.8*smoothstep(y0 + 0.5*A, R.y, p.y);
-    col += CY * env * mask * (3.0*exp(-abs(dx)/(1.6*S)) + 0.7*exp(-abs(dx)/(26.0*S)) + 0.22*exp(-abs(dx)/(170.0*S)));
-    col += CY * 0.07 * env * step(0.0, dx) * exp(-dx/(420.0*S)) * step(y0, p.y);
-  }
-  // shock rings (warm = hitch, cyan = fix)
-  for (int i = 0; i < 4; i++) {
-    vec4 r = RG[i];
-    if (r.w == 0.0) continue;
-    float rad = S * (20.0 + 1500.0*(1.0 - exp(-r.z*2.2)));
-    float d = abs(length((p - r.xy) * vec2(1.0, 1.25)) - rad);
-    float a = abs(r.w) * exp(-r.z*1.9);
-    col += (r.w > 0.0 ? WM : CY) * a * (0.9*exp(-d/(1.8*S)) + 0.22*exp(-d/(30.0*S)));
-  }
-  o = vec4(col, 1.0);
-}`;
-  const DOWN_FS = `#version 300 es
-precision highp float;
-uniform sampler2D S0; uniform vec2 TX, OR; uniform float TH;
-out vec4 o;
-void main(){
-  vec2 uv = gl_FragCoord.xy / OR;
-  vec3 c = texture(S0, uv).rgb*4.0 + texture(S0, uv - TX).rgb + texture(S0, uv + TX).rgb
-         + texture(S0, uv + vec2(TX.x, -TX.y)).rgb + texture(S0, uv - vec2(TX.x, -TX.y)).rgb;
-  c /= 8.0;
-  if (TH > 0.0) c = max(c - TH, 0.0);
-  o = vec4(c, 1.0);
-}`;
-  const UP_FS = `#version 300 es
-precision highp float;
-uniform sampler2D S0; uniform vec2 TX, OR;
-out vec4 o;
-void main(){
-  vec2 uv = gl_FragCoord.xy / OR, h = TX;
-  vec3 c = texture(S0, uv + vec2(-2.0*h.x, 0.0)).rgb + texture(S0, uv + vec2(2.0*h.x, 0.0)).rgb
-         + texture(S0, uv + vec2(0.0, 2.0*h.y)).rgb + texture(S0, uv + vec2(0.0, -2.0*h.y)).rgb
-         + 2.0*(texture(S0, uv + h).rgb + texture(S0, uv - h).rgb + texture(S0, uv + vec2(h.x, -h.y)).rgb + texture(S0, uv + vec2(-h.x, h.y)).rgb);
-  o = vec4(c / 12.0, 1.0);
-}`;
-  const COMP_FS = `#version 300 es
-precision highp float; precision highp int;
-uniform sampler2D SC, BL; uniform vec2 R, SH; uniform float CA, GL, T, BI;
-out vec4 o;
-float hash(uint x){ x^=x>>16u; x*=0x7feb352du; x^=x>>15u; x*=0x846ca68bu; x^=x>>16u; return float(x)*(1.0/4294967295.0); }
-vec3 aces(vec3 x){ return clamp((x*(2.51*x + 0.03))/(x*(2.43*x + 0.59) + 0.14), 0.0, 1.0); }
-void main(){
-  vec2 uv = gl_FragCoord.xy / R;
-  // a big hitch tears the picture for a few frames
-  uint band = uint(uv.y * 40.0), tick = uint(T * 30.0);
-  float g = hash(band*7u + tick*131u);
-  uv.x += g > 0.8 ? (hash(band + tick*17u) - 0.5) * 0.03 * GL : 0.0;
-  uv += SH / R;
-  vec2 ca = vec2(CA, 0.0) / R;
-  vec3 c = vec3(texture(SC, uv + ca).r, texture(SC, uv).g, texture(SC, uv - ca).b);
-  vec3 b = texture(BL, uv).rgb;
-  float y0 = ${Y0};
-  if (uv.y < y0) {   // glossy floor: the graph and its glow, mirrored and fading toward the viewer
-    vec2 r = vec2(uv.x, 2.0*y0 - uv.y);
-    float f = 1.0 - (y0 - uv.y)/y0;
-    c += texture(SC, r).rgb * 0.16 * f*f*f;
-    b += texture(BL, r).rgb * 0.6 * f*f;
-  }
-  c = aces((c + b*BI) * 1.05);
-  vec2 v = uv - 0.5;
-  c *= 1.0 - 0.45*dot(v*vec2(1.1, 1.3), v*vec2(1.1, 1.3));
-  c += (hash(uint(gl_FragCoord.x) + uint(gl_FragCoord.y)*4099u + tick*977u) - 0.5) / 160.0;
-  o = vec4(c, 1.0);
-}`;
-  const PART_VS = `#version 300 es
-in vec2 C; in vec4 PV; in vec4 CS;
-uniform vec2 R; uniform float S;
-out vec2 c; out vec3 col;
-void main(){
-  vec2 v = PV.zw; float sp = length(v);
-  vec2 d = sp > 1.0 ? v/sp : vec2(1.0, 0.0), n = vec2(-d.y, d.x);
-  float len = CS.w*1.4 + sp*0.028;
-  vec2 pos = (PV.xy + d*C.x*len + n*C.y*CS.w) * S;
-  gl_Position = vec4(pos / R * 2.0 - 1.0, 0.0, 1.0);
-  c = C; col = CS.rgb;
-}`;
-  const PART_FS = `#version 300 es
-precision mediump float;
-in vec2 c; in vec3 col; out vec4 o;
-void main(){ float f = max(0.0, 1.0 - dot(c, c)); o = vec4(col * f * f, 1.0); }`;
-
-  function initGL() {
-    if (/[?&]r=2d\b/.test(location.search)) return null;
-    const gl = canvas.getContext('webgl2', { alpha: false, antialias: false, depth: false, stencil: false, premultipliedAlpha: false, powerPreference: 'high-performance' });
-    if (!gl) return null;
-    const sh = (type, src) => {
-      const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s);
-      if (!gl.getShaderParameter(s, gl.COMPILE_STATUS) && !gl.isContextLost()) console.error('[scene] shader:', gl.getShaderInfoLog(s));
-      return s;
-    };
-    const prog = (vs, fs, names) => {
-      const p = gl.createProgram();
-      gl.attachShader(p, sh(gl.VERTEX_SHADER, vs)); gl.attachShader(p, sh(gl.FRAGMENT_SHADER, fs));
-      gl.linkProgram(p);
-      if (!gl.getProgramParameter(p, gl.LINK_STATUS)) { if (!gl.isContextLost()) console.error('[scene] link:', gl.getProgramInfoLog(p)); return null; }
-      const u = {}; for (const n of names) u[n] = gl.getUniformLocation(p, n);
-      return { p, u };
-    };
-    const scene = prog(VS, SCENE_FS, ['R', 'M', 'T', 'S', 'HX', 'HV', 'F', 'P', 'W', 'RG']);
-    const down = prog(VS, DOWN_FS, ['S0', 'TX', 'OR', 'TH']);
-    const up = prog(VS, UP_FS, ['S0', 'TX', 'OR']);
-    const comp = prog(VS, COMP_FS, ['SC', 'BL', 'R', 'SH', 'CA', 'GL', 'T', 'BI']);
-    const part = prog(PART_VS, PART_FS, ['R', 'S']);
-    if (!scene || !down || !up || !comp || !part) return null;
-
-    const hdr = !!gl.getExtension('EXT_color_buffer_float');
-    const fmt = hdr ? [gl.RGBA16F, gl.RGBA, gl.HALF_FLOAT] : [gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE];
-    let levels = [];
-    const makeLevels = () => {
-      for (const l of levels) { gl.deleteTexture(l.tex); gl.deleteFramebuffer(l.fb); }
-      levels = [];
-      for (let k = 0; k <= 6; k++) {
-        const w = Math.max(1, cw >> k), h = Math.max(1, ch >> k);
-        const tex = gl.createTexture();
-        gl.bindTexture(gl.TEXTURE_2D, tex);
-        gl.texImage2D(gl.TEXTURE_2D, 0, fmt[0], w, h, 0, fmt[1], fmt[2], null);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-        const fb = gl.createFramebuffer();
-        gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
-        gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
-        levels.push({ tex, fb, w, h });
-      }
-      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-    };
-
-    // particles: one quad, instanced
-    const vao = gl.createVertexArray();
-    gl.bindVertexArray(vao);
-    const quad = gl.createBuffer();
-    gl.bindBuffer(gl.ARRAY_BUFFER, quad);
-    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
-    const locC = gl.getAttribLocation(part.p, 'C'), locPV = gl.getAttribLocation(part.p, 'PV'), locCS = gl.getAttribLocation(part.p, 'CS');
-    gl.enableVertexAttribArray(locC); gl.vertexAttribPointer(locC, 2, gl.FLOAT, false, 0, 0);
-    const ib = gl.createBuffer();
-    gl.bindBuffer(gl.ARRAY_BUFFER, ib);
-    gl.bufferData(gl.ARRAY_BUFFER, inst.byteLength, gl.DYNAMIC_DRAW);
-    gl.enableVertexAttribArray(locPV); gl.vertexAttribPointer(locPV, 4, gl.FLOAT, false, 32, 0); gl.vertexAttribDivisor(locPV, 1);
-    gl.enableVertexAttribArray(locCS); gl.vertexAttribPointer(locCS, 4, gl.FLOAT, false, 32, 16); gl.vertexAttribDivisor(locCS, 1);
-    gl.bindVertexArray(null);
-    const empty = gl.createVertexArray();
-    const rg = new Float32Array(16);
-
-    const pass = (target, w, h) => { gl.bindFramebuffer(gl.FRAMEBUFFER, target); gl.viewport(0, 0, w, h); };
-    const bindTex = (unit, tex) => { gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, tex); };
-
-    return {
-      name: hdr ? 'webgl2-hdr' : 'webgl2',
-      resize: makeLevels,
-      draw() {
-        if (!levels.length || levels[0].w !== cw || levels[0].h !== ch) makeLevels();
-        const W = cw / scale, H = ch / scale;
-        // 1. scene
-        pass(levels[0].fb, cw, ch);
-        gl.bindVertexArray(empty);
-        gl.useProgram(scene.p);
-        const u = scene.u;
-        gl.uniform2f(u.R, cw, ch); gl.uniform2f(u.M, mouse.x, mouse.y);
-        gl.uniform1f(u.T, t); gl.uniform1f(u.S, scale); gl.uniform1f(u.HX, headX * scale); gl.uniform1f(u.HV, headV);
-        gl.uniform1f(u.F, flash); gl.uniform1f(u.P, pulse); gl.uniform1f(u.W, warmth);
-        rg.fill(0);
-        rings.forEach((r, k) => { rg[k * 4] = r.x * scale; rg[k * 4 + 1] = r.y * scale; rg[k * 4 + 2] = r.age; rg[k * 4 + 3] = r.s; });
-        gl.uniform4fv(u.RG, rg);
-        gl.drawArrays(gl.TRIANGLES, 0, 3);
-        // 2. sparks, additive, into the scene so they bloom
-        const n = packParticles(W, H);
-        if (n) {
-          gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE);
-          gl.useProgram(part.p);
-          gl.uniform2f(part.u.R, cw, ch); gl.uniform1f(part.u.S, scale);
-          gl.bindVertexArray(vao);
-          gl.bindBuffer(gl.ARRAY_BUFFER, ib);
-          gl.bufferSubData(gl.ARRAY_BUFFER, 0, inst, 0, n * 8);
-          gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, n);
-          gl.disable(gl.BLEND);
-          gl.bindVertexArray(empty);
-        }
-        // 3. bloom: threshold + downsample chain, then tent upsample added back up the chain
-        gl.useProgram(down.p); gl.uniform1i(down.u.S0, 0);
-        for (let k = 1; k < levels.length; k++) {
-          const s = levels[k - 1], d = levels[k];
-          pass(d.fb, d.w, d.h); bindTex(0, s.tex);
-          gl.uniform2f(down.u.TX, 1 / s.w, 1 / s.h); gl.uniform2f(down.u.OR, d.w, d.h); gl.uniform1f(down.u.TH, k === 1 ? (hdr ? 0.75 : 0.45) : 0);
-          gl.drawArrays(gl.TRIANGLES, 0, 3);
-        }
-        gl.useProgram(up.p); gl.uniform1i(up.u.S0, 0);
-        gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE);
-        for (let k = levels.length - 2; k >= 1; k--) {
-          const s = levels[k + 1], d = levels[k];
-          pass(d.fb, d.w, d.h); bindTex(0, s.tex);
-          gl.uniform2f(up.u.TX, 1 / s.w, 1 / s.h); gl.uniform2f(up.u.OR, d.w, d.h);
-          gl.drawArrays(gl.TRIANGLES, 0, 3);
-        }
-        gl.disable(gl.BLEND);
-        // 4. composite
-        pass(null, cw, ch);
-        gl.useProgram(comp.p);
-        bindTex(0, levels[0].tex); bindTex(1, levels[1].tex);
-        gl.uniform1i(comp.u.SC, 0); gl.uniform1i(comp.u.BL, 1);
-        gl.uniform2f(comp.u.R, cw, ch); gl.uniform2f(comp.u.SH, shakeX * scale, shakeY * scale);
-        gl.uniform1f(comp.u.CA, (0.6 + 3.5 * flash + 1.5 * pulse) * scale); gl.uniform1f(comp.u.GL, glitch);
-        gl.uniform1f(comp.u.T, t); gl.uniform1f(comp.u.BI, 0.5 + 0.3 * pulse);
-        gl.drawArrays(gl.TRIANGLES, 0, 3);
-      },
-    };
+    stats.mode = 'page';
+    tell = Scene(canvas, graph, heard, (w, h) => Object.assign(document.createElement('canvas'), { width: w, height: h }));
   }
 
-  // ---- Canvas 2D fallback: same frames, sparks and wave; glow from layered strokes instead of bloom ----
-  function init2D() {
-    const g = canvas.getContext('2d', { alpha: false });
-    if (!g) return null;
-    const rgb = (c, a) => `rgba(${Math.round(Math.min(1, c[0]) * 255)},${Math.round(Math.min(1, c[1]) * 255)},${Math.round(Math.min(1, c[2]) * 255)},${a})`;
-    const BUCKETS = 6, colors = Array.from({ length: BUCKETS }, (_, i) => heat(0.1 + i * 0.13));
-    return {
-      name: '2d',
-      resize() {},
-      draw() {
-        const s = scale, w = cw, h = ch, Y = (yUp) => h - yUp * s;
-        const y0 = (ch / s) * Y0, A = (ch / s) * AMP, tint = CYAN.map((c, k) => c + (WARM[k] - c) * warmth);
-        g.save();
-        g.translate(shakeX * s, shakeY * s);
-        const sky = g.createLinearGradient(0, 0, 0, h);
-        sky.addColorStop(0, '#060910'); sky.addColorStop(1 - Y0, rgb(tint.map((c) => c * 0.12), 1)); sky.addColorStop(1 - Y0 + 0.001, '#030509'); sky.addColorStop(1, '#05080d');
-        g.fillStyle = sky; g.fillRect(-20, -20, w + 40, h + 40);
-        // floor grid
-        const vpx = headX * 0.55 * s + mouse.x * 80 * s, hy = Y(y0);
-        g.lineWidth = s; g.strokeStyle = rgb(tint, 0.18); g.beginPath();
-        const off = (t * SPEED / 150) % 1;
-        for (let k = -40; k <= 40; k++) { const x = vpx + (k - off) * 150 * s; g.moveTo(vpx + (x - vpx) * 0.3, hy + (h - hy) * 0.3); g.lineTo(x, h); }
-        for (let z = 1; z < 30; z++) { const v = 0.6 / (z + 0.0); if (v > 1) continue; const y = hy + (h - hy) * v; g.moveTo(0, y); g.lineTo(w, y); }
-        g.stroke();
-        g.strokeStyle = rgb(tint, 0.6); g.beginPath(); g.moveTo(0, hy); g.lineTo(w, hy); g.stroke();
-        // ms lines
-        g.setLineDash([5 * s, 5 * s]); g.strokeStyle = 'rgba(140,166,191,0.18)'; g.beginPath();
-        for (const f of [HITCH]) { g.moveTo(0, Y(y0 + f * A)); g.lineTo(w, Y(y0 + f * A)); }
-        g.stroke(); g.setLineDash([]);
-        g.globalCompositeOperation = 'lighter'; g.lineJoin = 'round';
-        for (const [fwCss, fps, seed, amp, alpha, , , par] of [FAR, GHOST, MAIN]) {
-          const hx = (headX - mouse.x * par), fw = fwCss, u0 = t * fps + 4096, i0 = Math.floor(u0), n = Math.ceil(hx / fw) + 2;
-          const paths = Array.from({ length: BUCKETS }, () => new Path2D());
-          let xa = hx - (u0 - i0 + n) * fw, va = frameV(i0 - n, seed, fps, fw);
-          for (let k = -n + 1; k <= 1; k++) {
-            let xb = xa + fw, vb = frameV(i0 + k, seed, fps, fw);
-            const bucket = Math.min(BUCKETS - 1, Math.max(0, Math.round((Math.max(va, vb) - 0.1) / 0.13)));
-            if (xb > hx) { vb = va + (vb - va) * (hx - xa) / fw; xb = hx; }
-            paths[bucket].moveTo(xa * s, Y(y0 + va * A * amp)); paths[bucket].lineTo(xb * s, Y(y0 + vb * A * amp));
-            xa = xb; va = vb;
-          }
-          for (const [lw, a] of [[10, 0.06], [4, 0.14], [1.5, 1]]) {
-            g.lineWidth = lw * s;
-            paths.forEach((p, i) => { g.strokeStyle = rgb(colors[i], a * alpha); g.stroke(p); });
-          }
-        }
-        // head
-        const hx = headX * s, hyy = Y(y0 + headV * A);
-        const grad = g.createRadialGradient(hx, hyy, 0, hx, hyy, (16 + 90 * flash + 120 * pulse) * s);
-        grad.addColorStop(0, 'rgba(255,255,255,0.95)'); grad.addColorStop(0.15, rgb(flash > pulse ? heat(headV) : CYAN, 0.5)); grad.addColorStop(1, 'rgba(0,0,0,0)');
-        g.fillStyle = grad; g.fillRect(hx - 220 * s, hyy - 220 * s, 440 * s, 440 * s);
-        // fix wave
-        const tt = t - L * Math.floor(t / L) - SW0;
-        if (tt > 0 && tt < SWD + 0.6) {
-          const xf = (tt < SWD ? frontX(tt) : -80) * s, env = (1 - ss(SWD * 0.6, SWD + 0.5, tt)) * ss(0, 0.06, tt);
-          const bg = g.createLinearGradient(xf - 60 * s, 0, xf + 60 * s, 0);
-          bg.addColorStop(0, 'rgba(76,194,255,0)'); bg.addColorStop(0.5, `rgba(160,225,255,${env})`); bg.addColorStop(1, 'rgba(76,194,255,0)');
-          g.fillStyle = bg; g.fillRect(xf - 60 * s, 0, 120 * s, h);
-        }
-        // rings
-        for (const r of rings) {
-          const rad = (20 + 1500 * (1 - Math.exp(-r.age * 2.2))) * s, a = Math.abs(r.s) * Math.exp(-r.age * 1.9);
-          g.strokeStyle = rgb(r.s > 0 ? WARM : CYAN, Math.min(1, a)); g.lineWidth = 2 * s;
-          g.beginPath(); g.ellipse(r.x * s, Y(r.y), rad, rad / 1.25, 0, 0, Math.PI * 2); g.stroke();
-        }
-        // sparks and motes
-        const n = packParticles(cw / s, ch / s);
-        g.lineCap = 'round';
-        for (let k = 0; k < n; k++) {
-          const o = k * 8, x = inst[o] * s, y = Y(inst[o + 1]), vx = inst[o + 2] * 0.028 * s, vy = -inst[o + 3] * 0.028 * s;
-          g.strokeStyle = rgb([inst[o + 4], inst[o + 5], inst[o + 6]], 1); g.lineWidth = inst[o + 7] * 1.6 * s;
-          g.beginPath(); g.moveTo(x - vx, y - vy); g.lineTo(x + vx + 0.1, y + vy); g.stroke();
-        }
-        g.restore();
-      },
-    };
+  // The page's own pace while the scene is on screen: two slow seconds in a row, and the scene gets lighter. A steady
+  // 30 a second is a power saver's limit, not a slow device.
+  const pace = { n: 0, sum: 0, cap: 0, bad: 0, last: 0, on: false };
+  function beat(now) {
+    if (!pace.on || stats.mode === 'still') { pace.last = 0; return; }
+    requestAnimationFrame(beat);
+    const iv = pace.last ? now - pace.last : 0; pace.last = now;
+    if (!iv || iv > 1000) return;
+    pace.n++; pace.sum += iv; if (Math.abs(iv - 33.3) < 3) pace.cap++;
+    if (pace.sum < 1000) return;
+    pace.bad = pace.sum / pace.n > 24 && pace.cap < pace.n * 0.9 ? pace.bad + 1 : 0;
+    pace.n = pace.sum = pace.cap = 0;
+    if (pace.bad >= 2) { pace.bad = 0; tell({ slow: true }); }
   }
-
-  let r = initGL() || init2D();
-  if (!r) return;
-  stats.renderer = r.name;
-  console.info('[scene] renderer:', r.name);
-
-  canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); stop(); r = null; });
-  canvas.addEventListener('webglcontextrestored', () => { r = initGL(); if (r) { resize(); start(); } });
-
-  function resize() {
-    const w = canvas.clientWidth, h = canvas.clientHeight;
-    if (!w || !h) return;
-    const s = Math.min(window.devicePixelRatio || 1, DPR_CAP, Math.sqrt(MAX_PIXELS / (w * h)));
-    cw = Math.max(1, Math.round(w * s)); ch = Math.max(1, Math.round(h * s));
-    if (canvas.width !== cw || canvas.height !== ch) { canvas.width = cw; canvas.height = ch; }
-    scale = cw / w;
-    headX = w * (w < 700 ? 0.86 : 0.8);
-    if (r) { r.resize(); r.draw(); }
+  const at = new URLSearchParams(location.search).get('t');
+  let seen = true, W = 0, H = 0, begun = false;
+  const run = () => {
+    const go = seen && !document.hidden && stats.mode !== 'still';
+    tell({ run: go });
+    if (go && begun && !at && !pace.on) { pace.on = true; pace.n = pace.sum = pace.cap = pace.bad = 0; requestAnimationFrame(beat); } else if (!go) pace.on = false;
+  };
+  function size() {
+    const w = stage.clientWidth, h = stage.clientHeight;
+    if (!w || !h || (w === W && Math.abs(h - H) < 2)) return;
+    W = w; H = h;
+    const Y0 = band ? 0.2 : 0.17, AMP = band ? 0.55 : 0.5, d = window.devicePixelRatio || 1;
+    tell({ size: { w, h, s: Math.min(d, 1.5, Math.sqrt(2.1e6 / (w * h))), Y0, AMP, gw: graph ? Math.round(graph.clientWidth * Math.min(2, d)) : 1, gh: graph ? Math.round(graph.clientHeight * Math.min(2, d)) : 1 } });
   }
-
-  window.addEventListener('pointermove', (e) => {
-    if (e.pointerType !== 'mouse') return;
-    const b = canvas.getBoundingClientRect();
-    mouse.seen = true;
-    mouse.tx = Math.max(-1, Math.min(1, ((e.clientX - b.left) / b.width) * 2 - 1));
-    mouse.ty = Math.max(-1, Math.min(1, ((e.clientY - b.top) / b.height) * 2 - 1));
-  }, { passive: true });
-
-  function frame(now) {
-    raf = 0;
-    if (!running || !r) return;
-    const dt = Math.min(0.05, (now - (last || now)) / 1000);
-    last = now;
-    step(dt);
-    r.draw();
-    if (dt) stats.fps = stats.fps * 0.9 + (1 / dt) * 0.1;
-    stats.t = t;
-    raf = requestAnimationFrame(frame);
+  let timer = 0;
+  new ResizeObserver(() => { clearTimeout(timer); if (W) timer = setTimeout(size, 150); else size(); }).observe(stage);
+  new IntersectionObserver(([e]) => { seen = e.isIntersecting; run(); }).observe(stage);
+  document.addEventListener('visibilitychange', run);
+  if (matchMedia('(hover: hover)').matches) {
+    let box = null, ev = null;
+    addEventListener('scroll', () => { box = null; }, { passive: true });
+    addEventListener('pointermove', (e) => {   // at most once per frame, and only while the scene is on screen
+      if (e.pointerType !== 'mouse' || !seen) return;
+      if (!ev) requestAnimationFrame(() => {
+        box = box || stage.getBoundingClientRect();
+        const c = (v) => Math.max(-1, Math.min(1, v * 2 - 1));
+        tell({ mouse: [c((ev.clientX - box.left) / box.width), c((ev.clientY - box.top) / box.height)] }); ev = null;
+      });
+      ev = e;
+    }, { passive: true });
   }
-  function start() {
-    if (running || !r || !visible || !onScreen) return;
-    running = true; last = 0;
-    raf = requestAnimationFrame(frame);
-  }
-  function stop() { running = false; if (raf) cancelAnimationFrame(raf); raf = 0; }
-
-  new ResizeObserver(resize).observe(canvas);
-  new IntersectionObserver(([e]) => { onScreen = e.isIntersecting; onScreen ? start() : stop(); }).observe(canvas);
-  document.addEventListener('visibilitychange', () => { visible = !document.hidden; visible ? start() : stop(); });
-  resize();
-  step(0);
-  if (hud) updateHud();
-  start();
+  // ?t= holds the scene at that second of the loop, for screenshots
+  if (at) tell({ freeze: { ph: ((+at - 12.3) % LOOP + LOOP) % LOOP } });
+  // the moment of the first picture, on a clock the worker shares
+  const first = (x) => tell({ first: (performance.timeOrigin + x) / 1000 });
+  first(performance.now());
+  try { new PerformanceObserver((l) => { for (const e of l.getEntries()) if (e.name === 'first-contentful-paint') first(e.startTime); }).observe({ type: 'paint', buffered: true }); } catch (e) { /* the script's own start is close */ }
+  const loaded = () => { tell({ loaded: true }); setTimeout(() => { begun = true; run(); }, 1000); };
+  if (document.readyState === 'complete') loaded(); else addEventListener('load', () => setTimeout(loaded, 0));
 })();

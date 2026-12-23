@@ -1,4 +1,4 @@
-/* SCSKiller site. System fonts only, no external requests. Animations always run. */
+/* SCSKiller site. System fonts only, no external requests. */
 :root {
   --bg: #05070a;
   --panel: rgba(10, 14, 21, 0.78);
@@ -83,10 +83,9 @@ p { margin: 0 0 1em; }
   position: fixed; top: 0; left: 0; right: 0; z-index: 10;
   background: rgba(5, 7, 10, 0.35);
   border-bottom: 1px solid transparent;
-  -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px);
   transition: background 0.3s, border-color 0.3s;
 }
-.site-header.solid { background: rgba(5, 7, 10, 0.82); border-bottom-color: var(--line); }
+.site-header.solid { background: rgba(5, 7, 10, 0.94); border-bottom-color: var(--line); }
 .site-header .wrap { display: flex; align-items: center; gap: 20px; height: 64px; }
 body { padding-top: 0; }
 main { display: block; }
@@ -137,16 +136,24 @@ main { display: block; }
 .btn small { font: 600 0.68rem/1 var(--mono); letter-spacing: 0.08em; text-transform: uppercase; opacity: 0.7; padding: 4px 6px; border-radius: 5px; background: rgba(0, 19, 29, 0.14); }
 /* a light sweep that crosses the primary buttons every few seconds, and on hover */
 .btn-primary::before {
-  content: ""; position: absolute; top: 0; bottom: 0; width: 40%; left: -60%;
+  content: ""; position: absolute; top: 0; bottom: 0; width: 40%; left: 0; translate: -150%;
   background: linear-gradient(100deg, transparent, rgba(255, 255, 255, 0.65), transparent);
   transform: skewX(-18deg); pointer-events: none;
 }
 .btn-shine::before { animation: shine 4.5s var(--ease) infinite 1.5s; }
 .btn-primary:hover::before { animation: shine 0.8s var(--ease); }
-@keyframes shine { 0% { left: -60%; } 30%, 100% { left: 130%; } }
+@keyframes shine { 0% { translate: -150%; } 30%, 100% { translate: 325%; } }
 .nav .btn { padding: 8px 14px; font-size: 0.92rem; }
 .btn[aria-disabled="true"] { cursor: default; opacity: 0.8; }
 .btn[aria-disabled="true"]:hover { transform: none; }
+
+@media (prefers-reduced-motion: reduce) {   /* the hero stays its still picture (bg.js), and nothing loops */
+  html { scroll-behavior: auto; }
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+}
+
+/* a device that can't keep up gets the still picture (bg.js), and then nothing here loops either */
+.still .hl, .still .btn-shine::before, .still .eyebrow .dot, .still .scroll-cue span { animation: none; }
 
 /* ---------- hero: the scene owns the first screen ---------- */
 .hero { height: 100vh; height: 100svh; min-height: 640px; padding: 0; display: flex; align-items: center; overflow: hidden; isolation: isolate; position: relative; }
@@ -155,7 +162,29 @@ main { display: block; }
   background: linear-gradient(transparent, var(--bg));
 }
 .stage { position: absolute; inset: 0; z-index: -1; }
-.stage canvas { width: 100%; height: 100%; display: block; }
+/* The first picture is a still with SCSKiller on: the sky, and the calm line over it. bg.js adds .live once its own line
+   is drawn. The height is that of the calm line in bg.js (lowH). */
+.stage, .band { background: url(img/hero/line.webp) bottom / 100% calc(22.25% + 110px) no-repeat, url(img/hero/sky.webp) bottom / 100% 100% no-repeat, #05070a; }
+.band { background-size: 100% calc(25.775% + 110px), 100% 117.6%; }
+.stage.live, .band.live { background-image: none, url(img/hero/sky.webp); }
+.stage canvas, .band canvas { position: absolute; left: 0; bottom: 0; width: 100%; height: 100%; display: block; opacity: 0; }
+.live canvas { opacity: 1; }
+.sky-warm { position: absolute; inset: 0; opacity: 0.004; transition: opacity 0.2s linear; will-change: opacity; background: url(img/hero/sky-warm.webp) bottom / 100% 100% no-repeat; }
+.band .sky-warm { background-size: 100% 117.6%; }
+.stage::before {   /* the 20 ms line */
+  content: ""; position: absolute; left: 0; right: 0; bottom: 27%; height: 1px; opacity: 0.18;
+  background: repeating-linear-gradient(90deg, transparent 0 5px, #c6e2ff 5px 10px);
+}
+.dust { position: absolute; inset: 0; overflow: hidden; }   /* drifting specks, and one faint line a second that runs with the graph */
+.dust::before, .dust::after { content: ""; position: absolute; }
+.dust::before { inset: 0 -720px 0 0; background: url(img/hero/dust.svg); animation: drift 70s steps(700) infinite; --by: -720px; }
+.dust::after { left: 0; right: -120px; bottom: 17%; height: 55%; animation: drift 1s steps(30) infinite; --by: -120px;
+  background: repeating-linear-gradient(90deg, rgba(150, 185, 230, 0.09) 0 1px, transparent 1px 120px); -webkit-mask-image: linear-gradient(transparent, #000 80%); mask-image: linear-gradient(transparent, #000 80%); }
+.band .dust::after { bottom: 20%; }
+@keyframes drift { to { transform: translateX(var(--by)); } }
+@media (max-width: 699px) {
+  .stage, .band { background-image: url(img/hero/line-s.webp), url(img/hero/sky.webp); }
+}
 .stage::after {   /* melt the bottom of the scene into the page */
   content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 90px; pointer-events: none;
   background: linear-gradient(transparent, var(--bg));
@@ -165,6 +194,7 @@ main { display: block; }
   background: radial-gradient(ellipse 62% 70% at 24% 46%, rgba(5, 7, 10, 0.88) 0%, rgba(5, 7, 10, 0.6) 48%, transparent 78%);
 }
 .hero-copy { position: relative; z-index: 1; padding-top: 64px; padding-bottom: 17vh; }
+.home .hero-copy { will-change: transform, opacity; }   /* it lifts and fades with the scroll: as a layer of its own it is not drawn again for each step */
 .hero h1 {
   font-size: clamp(2.6rem, 7.4vw, 5.8rem); font-weight: 800; letter-spacing: -0.04em; line-height: 1.02; max-width: 12.5ch;
   text-shadow: 0 0 24px #05070a, 0 0 8px #05070a;
@@ -174,7 +204,7 @@ main { display: block; }
   background-size: 220% 100%;
   -webkit-background-clip: text; background-clip: text; color: transparent; text-shadow: none;
   filter: drop-shadow(0 0 22px rgba(76, 194, 255, 0.28));
-  animation: hl-flow 7s ease-in-out infinite alternate;
+  animation: hl-flow 7s steps(48) infinite alternate;   /* each step repaints the words, so few of them */
 }
 @keyframes hl-flow { from { background-position: 0% 0; } to { background-position: 100% 0; } }
 /* "stutter" jolts with an RGB split whenever the graph hitches */
@@ -199,7 +229,7 @@ main { display: block; }
 .hero-copy > :nth-child(3) { animation-delay: 0.18s; }
 .hero-copy > :nth-child(4) { animation-delay: 0.28s; }
 .hero-copy > :nth-child(5) { animation-delay: 0.38s; }
-@keyframes rise { from { opacity: 0; transform: translateY(24px); filter: blur(6px); } }
+@keyframes rise { from { opacity: 0; transform: translateY(24px); } }
 
 .ms-label {   /* the dashed 20 ms line in the scene: a frame above it is a hitch */
   position: absolute; left: var(--gutter); bottom: calc(17% + 0.2 * 50%); z-index: 1;
@@ -220,10 +250,10 @@ main { display: block; }
   --st: var(--amber);
   margin-top: 6px; padding: 14px 16px 12px; border-radius: 10px;
   font-family: var(--mono); color: #d9e6f2;
-  background: linear-gradient(180deg, rgba(6, 10, 16, 0.78), rgba(6, 10, 16, 0.6));
+  background: linear-gradient(180deg, rgba(6, 10, 16, 0.84), rgba(6, 10, 16, 0.7));
   border: 1px solid rgba(255, 180, 84, 0.28);
   box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.4), 0 0 40px -12px color-mix(in srgb, var(--st) 60%, transparent), inset 0 0 30px -18px var(--st);
-  -webkit-backdrop-filter: blur(4px); backdrop-filter: blur(4px);
+  contain: layout paint;
   text-shadow: 0 0 8px rgba(0, 0, 0, 0.9);
   transition: border-color 0.6s, box-shadow 0.6s;
   animation: ov-in 0.9s var(--ease) 0.2s both;
@@ -258,7 +288,8 @@ main { display: block; }
 .ov-hitch dd { color: var(--amber); }
 .overlay.on .ov-hitch dd { color: var(--cyan); }
 .ov-cache dd { color: var(--st); text-transform: uppercase; letter-spacing: 0.1em; }
-.ov-graph { display: block; width: 100%; height: 54px; margin: 10px 0 6px; border-radius: 4px; background: rgba(0, 0, 0, 0.35); border: 1px solid rgba(190, 210, 230, 0.08); }
+.ov-graph { display: block; width: 100%; height: 54px; margin: 10px 0 6px; border-radius: 4px; background: repeating-linear-gradient(90deg, #4cc2ff 0 2.4px, transparent 2.4px 3.4px) bottom / 100% 15% no-repeat, rgba(0, 0, 0, 0.35); border: 1px solid rgba(190, 210, 230, 0.08); }
+.live-card .ov-graph { background: rgba(0, 0, 0, 0.35); }
 .ov-note { margin: 4px 0 0; font-size: 0.66rem; letter-spacing: 0.04em; color: rgba(190, 210, 230, 0.45); }
 /* narrower: the card goes under the copy, so the headline stays at the top */
 @media (max-width: 899px) {
@@ -397,6 +428,10 @@ main { display: block; }
 .feature .window { transform: perspective(2200px) rotateY(-7deg) rotateX(2deg); transition: transform 0.8s var(--ease); }
 .feature.flip .window { transform: perspective(2200px) rotateY(7deg) rotateX(2deg); }
 .feature:hover .window { transform: perspective(2200px) rotateY(0) rotateX(0); }
+@media (min-width: 901px) {   /* the wide shadow and the glow as one picture: drawn live they cost frames while scrolling */
+  .feature .window { box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.7), 0 2px 6px rgba(0, 0, 0, 0.4); }
+  .feature .window::before { inset: -22.81% -15.72%; background: url(img/window-glow.webp) center / 100% 100% no-repeat; filter: none; }
+}
 @media (max-width: 900px) {
   .feature, .feature.flip { grid-template-columns: 1fr; gap: 32px; }
   .feature.flip .feature-text { order: 0; }
@@ -544,7 +579,6 @@ main { display: block; }
 /* ---------- sub pages: a live band of the scene behind the title ---------- */
 .band { position: absolute; left: 0; right: 0; top: 0; height: min(460px, 70vh); z-index: -1; pointer-events: none;
   -webkit-mask-image: linear-gradient(#000 55%, transparent); mask-image: linear-gradient(#000 55%, transparent); }
-.band canvas { width: 100%; height: 100%; display: block; }
 .band::after { content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, rgba(5, 7, 10, 0.85) 0%, rgba(5, 7, 10, 0.45) 45%, transparent 75%); }
 .hero.sub { height: auto; min-height: 0; display: block; padding: clamp(120px, 18vh, 180px) 0 40px; overflow: visible; }
 .hero.sub::before { display: none; }

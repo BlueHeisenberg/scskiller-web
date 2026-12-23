@@ -41,12 +41,16 @@
   };
   addEventListener('scroll', () => { if (!queued) { queued = true; requestAnimationFrame(onScroll); } }, { passive: true });
   onScroll();
+  if (copy && scrollY === 0) {   // the lift and fade once at the start, too faint to see: what the browser has to build for it is built now, not at the first scroll
+    copy.style.transform = 'translate3d(0, -1px, 0)'; copy.style.opacity = '0.99';
+    requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(onScroll)));
+  }
 
   const jolt = document.querySelector('.jolt');
   if (jolt) {
     document.addEventListener('scene:hitch', (e) => {
       if (e.detail.v < 0.3) return;
-      jolt.classList.remove('hit'); void jolt.offsetWidth; jolt.classList.add('hit');
+      jolt.classList.add('hit');   // one already running just ends, restarting it would force a layout
     });
     jolt.addEventListener('animationend', () => jolt.classList.remove('hit'));
   }
