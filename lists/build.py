@@ -24,7 +24,6 @@ DISCORD_BACKER_URL = "https://discord.com/channels/1554579978262417579/155852363
 SOURCES = [("team", "Official", "Shared by us, for Patreon supporters"),
            ("community", "Shared by users", "Shared by players, for Patreon supporters")]
 UNTAGGED = "Compiles without the community database"
-PARTIAL_LINE = "Part of the game's shaders can't be compiled yet"
 AC_LINE = "The game contains anti-cheat. Enabling the recorder there is at your own risk, SCSKiller isn't responsible for bans."
 TAG_KEYS = {"team": "official", "community": "shared_by_users"}
 TAG = '<span class="tag src-{key}">{tag}</span>'
@@ -187,7 +186,7 @@ def render_requests(d):
 
 SUPPORTED_SIDE = ('      <ul class="side legend-box" aria-label="Tags">'
                   + "".join(f'<li>{TAG.format(key=k, tag=esc(t))} {esc(m)}</li>' for k, t, m in SOURCES) + f'<li><span class="tag none">No tag</span> {esc(UNTAGGED)}</li>'
-                  + f'<li><span class="tag partial">Partial coverage</span> {esc(PARTIAL_LINE)}</li>'
+                  + '<li><span class="tag play">Needs one play first</span> Play the game once before you compile it</li>'
                   + f'<li><span class="tag ac">Anti-cheat</span> {esc(AC_LINE)}</li></ul>')
 
 
@@ -195,7 +194,8 @@ def render_supported(d):
     """Every game SCSKiller can compile, a tag for each way it's in the community database, then the engines:
     (html, number of games). app.js renders the live JSON the same way."""
     tags = {**{TAG_KEYS[k]: TAG.format(key=k, tag=esc(t)) for k, t, _ in SOURCES},
-            "partial": '<span class="tag partial">Partial coverage</span>',
+            "partial": '<span class="tag partial">Partial coverage</span>',  # not in the tag box, a server that went back still sends it
+            "needs_play": '<span class="tag play">Needs one play first</span>',
             "anti_cheat": '<span class="tag ac" title="Contains anti-cheat">Anti-cheat</span>'}
     since = lambda v: (unit("since ") + esc(v), "Since", "since")  # noqa: E731
     games = [item(g["rank"], g["name"], [("".join(tags[t] for t in g["tags"]), "", "tags"), since(g["since"])], g["search"]) for g in d["games"]]
@@ -216,8 +216,8 @@ def main():
     if not (valid(rq, "games") and valid(sp, "games")):
         sys.exit("refused: requests.json or supported.json isn't what app.js accepts; the pages stay as they are")
     parts = site_parts(root)
-    page(root, "index.html", "", REQUEST_SIDE, render_requests(rq), rq["updated"], parts)
-    page(root, "supported.html", "Games SCSKiller can compile. This list isn't complete. Check the app first, your game may already be supported.", SUPPORTED_SIDE, render_supported(sp), sp["updated"], parts)
+    page(root, "index.html", "This list isn't complete. Check the app first, your game may already be supported.", REQUEST_SIDE, render_requests(rq), rq["updated"], parts)
+    page(root, "supported.html", "Games SCSKiller can compile. This list isn't complete. Check the app first, your game may already be supported. Most Vulkan games need one start through Steam first.", SUPPORTED_SIDE, render_supported(sp), sp["updated"], parts)
     print(f"built: {sum(1 for g in rq['games'] if g['section'] != 'engine')} requested ({rq['updated']}), {len(sp['games'])} supported ({sp['updated']})")
 
 
