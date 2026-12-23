@@ -59,7 +59,7 @@ function requestsHtml(d) {
 
 function supportedHtml(d) {
   const since = (s) => cell(unit('since ') + esc(s), 'Since', 'since');
-  const games = d.games.map((g) => item(g.rank, g.name, [cell(g.tags.map((t) => TAGS[t]).join(''), '', 'tags'), since(g.since)], g.search));
+  const games = d.games.map((g) => item(g.rank, g.name, [cell(g.tags.map((t) => (Object.hasOwn(TAGS, t) ? TAGS[t] : '')).join(''), '', 'tags'), since(g.since)], g.search));
   const engines = d.engines.map((e) => item(null, e.name, [cell(esc(e.covers), 'Covers', 'covers'), since(e.since)], norm(e.name), 'game panel engine'));
   return [group('Supported games', ranked('sup', [['', 'tags'], ['Since', '']], games)),
     group('Supported engines', ranked('eng engines', [['Covers', ''], ['Since', '']], engines, 1, 'Engine'),
@@ -71,7 +71,7 @@ const VALID = {
   'requests.json': (g) => str(g.name) && Number.isInteger(g.requests) && str(g.status) && g.state in PILL
     && (g.section in SECTIONS ? Number.isInteger(g.rank) : g.section === 'engine'),
   'supported.json': (g) => str(g.name) && Number.isInteger(g.rank) && str(g.since) && str(g.search)
-    && Array.isArray(g.tags) && g.tags.every((t) => t in TAGS),
+    && Array.isArray(g.tags) && g.tags.every(str), // a tag this page doesn't know is left out, the game stays
 };
 const RENDER = { 'requests.json': requestsHtml, 'supported.json': supportedHtml };
 

@@ -198,7 +198,7 @@ def render_supported(d):
             "needs_play": '<span class="tag play">Needs one play first</span>',
             "anti_cheat": '<span class="tag ac" title="Contains anti-cheat">Anti-cheat</span>'}
     since = lambda v: (unit("since ") + esc(v), "Since", "since")  # noqa: E731
-    games = [item(g["rank"], g["name"], [("".join(tags[t] for t in g["tags"]), "", "tags"), since(g["since"])], g["search"]) for g in d["games"]]
+    games = [item(g["rank"], g["name"], [("".join(tags.get(t, "") for t in g["tags"]), "", "tags"), since(g["since"])], g["search"]) for g in d["games"]]
     engines = [item(None, e["name"], [(esc(e["covers"]), "Covers", "covers"), since(e["since"])], kind="game panel engine") for e in d["engines"]]
     return "\n".join([group("Supported games", ranked("sup", [("", "tags"), ("Since", "")], games)),
                       group("Supported engines", ranked("eng engines", [("Covers", ""), ("Since", "")], engines, first="Engine"),
