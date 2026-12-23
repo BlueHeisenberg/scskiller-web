@@ -39,16 +39,16 @@
   <div class="wrap">
     <article class="panel">
       <h1>Privacy policy</h1>
-      <p class="updated">Last updated: 2 October 2026</p>
+      <p class="updated">Last updated: 23 December 2026</p>
 
       <h2 id="short">In short</h2>
       <ul>
-        <li>SCSKiller runs on your PC. Everything it does there works offline and without an account.</li>
-        <li>Your data leaves your PC only when you sign in with Patreon, share recordings or upscaler packs (opt-in), send a compatibility report or a problem report, download from the community database, or update.</li>
-        <li>Every install downloads a few public lists from our server, and the shared upscaler packs for its games, with no identifier. What the lists contain is matched against your games on your PC.</li>
-        <li>The optional recorder writes its files next to the game. Frame times stay on your PC and are never uploaded.</li>
-        <li>Once a day the app tells our server that an install is active, with no identifier. You can turn that off in Settings.</li>
-        <li>We never receive your name or email address. Shared recordings are anonymous and never linked to your account.</li>
+        <li>SCSKiller runs on your PC. Its work there needs no server. Stable versions work without an account, beta and alpha versions need a Patreon sign-in.</li>
+        <li>Data leaves your PC when you sign in with Patreon, turn on sharing, diagnostics or the daily check, send a rating or a problem report, choose a compile size limit in a beta or alpha version, or when the app downloads or updates something. Each is described below.</li>
+        <li>The app downloads public lists from our server, and the shared upscaler packs and free recordings that fit your games. This begins on first start. The lists are matched against your games on your PC. You can turn off the packs and recordings for each game, and for all games at once only with a membership that includes the database.</li>
+        <li>The optional recorder writes its files next to the game. The list of frame times stays on your PC. In beta and alpha versions, the report about a compile size limit contains how many frames took longer than 50 and 100 ms.</li>
+        <li>If you turn it on, the app tells our server once a day that an install is active, with no identifier.</li>
+        <li>Signing in doesn't give us your name or email address. Shared recordings carry a random install id, no account.</li>
         <li>This website has no cookies, analytics or trackers.</li>
       </ul>
 
@@ -57,69 +57,93 @@
 
       <h2 id="app">When the app goes online</h2>
       <table>
-        <tr><th scope="row">Public lists</th><td>Every install downloads these from our server, signed in or not. The requests carry no account or device id.
+        <tr><th scope="row">Public lists</th><td>The app downloads these from our server, signed in or not, without a device id. If you are signed in and have beta or alpha access, it also asks for the early versions of some lists, and those requests carry your sign-in.
           <ul>
-            <li>The community database's list of the game builds and upscaler packs it covers. The app matches it against your games, and the upscaler DLLs next to them, on your PC; which games you have is never sent.</li>
-            <li>The welcome text, on first start.</li>
+            <li>The community database's list of the game builds and upscaler packs it covers. The app matches it against your games, and the upscaler DLLs next to them, on your PC. Downloading a recording is described under <a href="#database">Community database</a>.</li>
+            <li>The welcome text, on first start, before you have chosen anything.</li>
+        <li>In beta and alpha versions, it also downloads the app's texts in your language at every start. The request address includes the language you use SCSKiller in.</li>
             <li>The list of games known to stutter, about once a day.</li>
             <li>The list of engine versions SCSKiller has tested, about once a day.</li>
+        <li>News, and rules and notes that help SCSKiller handle certain games, about once a day.</li>
           </ul></td></tr>
-        <tr><th scope="row">Daily active check</th><td>Once a day, the app tells our server that an install is active. The message contains the app's version, your GPU vendor (NVIDIA, AMD or other) and three yes/no flags: whether this is the install's first check ever, its first this week, and its first this month. The app works those flags out on your PC from the date of its last check. The message contains no identifier: no install id, no account, nothing about your PC or your games. The server adds it to a counter for that day, version and GPU vendor and keeps only those totals. Your IP address is used in memory to limit how many checks one address can send, and is never stored. On by default; turn it off in Settings ("Send an anonymous daily check") and nothing is sent.</td></tr>
-        <tr><th scope="row">Upscaler packs</th><td>Every install downloads, signed in or not, the shared packs for the FidelityFX and XeSS DLL versions next to its games and its GPU vendor. The request carries no account, token or device id and names only the pack, which tells our server that this address has that DLL version and GPU vendor; nothing about your games is sent. Packs are served through Cloudflare's cache, so many requests are answered by Cloudflare and never reach our server. Your IP address is used in memory to limit how much one address can download (200 requests and 50 MB a day), and is never stored. There is no setting for it.</td></tr>
-        <tr><th scope="row">Stable updates</th><td>Come from GitHub Releases. GitHub's privacy statement applies.</td></tr>
-        <tr><th scope="row">Beta and alpha builds</th><td>Come from our server, for signed-in supporters.</td></tr>
-        <tr><th scope="row">Game format data</th><td>For some games, the app downloads public files from GitHub that it needs to read the game's archives. No data about you is sent.</td></tr>
-        <tr><th scope="row">Sign-in, database, uploads, compatibility and problem reports</th><td>Described below.</td></tr>
+        <tr><th scope="row">Daily active check</th><td>Off until you turn it on ("Send an anonymous daily check" in Settings). Once a day, the app then tells our server that an install is active. The message contains the app's version, your GPU vendor (NVIDIA, AMD, Apple or other) and three yes/no flags: whether this is the install's first check ever, its first this week, and its first this month. The app works those flags out on your PC from the date of its last check. The message contains no install id, no account and nothing about your games. The server adds it to a counter for that day, version and GPU vendor and keeps those totals without a time limit. Your IP address is used in memory to limit how many checks one address can send, and isn't stored with them.</td></tr>
+        <tr><th scope="row">Upscaler packs</th><td>The app downloads, signed in or not, the shared packs for the FidelityFX and XeSS DLL versions next to your games and your GPU vendor. The request carries no account, token or device id. It names the pack, which tells our server that this address has that DLL version and GPU vendor, and no game. Packs are served through Cloudflare's cache, so many requests are answered by Cloudflare. Your IP address is used in memory to limit how much one address can download. To stop these downloads, see <a href="#database">Community database</a>.</td></tr>
+        <tr><th scope="row">Stable updates</th><td>Come from GitHub Releases. The app checks at start and every hour, and there is no setting that stops the check. GitHub sees your IP address and the program name described under "What every request says". GitHub's privacy statement applies.</td></tr>
+        <tr><th scope="row">Beta and alpha builds</th><td>Come from our server, for signed-in supporters. The check, at start and every hour, and the download carry your sign-in.</td></tr>
+        <tr><th scope="row">Game format data</th><td>For some games, the app downloads public files from GitHub that it needs to read the game's archives. In beta and alpha versions it also downloads DXVK from there if you turn on "Run on DXVK" for a game. GitHub sees your IP address and which file was asked for, which can tell what kind of game engine it is for.</td></tr>
+        <tr><th scope="row">What every request says</th><td>Requests from the app to our server, and update requests to GitHub, contain the app's name and version. Most also say whether it is a stable, beta or alpha version and which system you use (Windows with its build number, or Linux). Every server you connect to sees your IP address.</td></tr>
+        <tr><th scope="row">Sign-in, database, uploads, diagnostics, compatibility and problem reports</th><td>Described below.</td></tr>
       </table>
 
+      <h2 id="database">Community database</h2>
+      <p>For the games you have, the app downloads shared recordings from our server. Free recordings are asked for without your account. Recordings for members are asked for with your sign-in, so our server can tell which game build a signed-in account asks for. We don't store that with your account. Without a membership, the app still downloads the list, free recordings and upscaler packs. You can turn this off for each game on its page. With a membership that includes the database, you can also turn it off for all games in Settings ("Download shared shader hashes").</p>
+
       <h2 id="signin">Sign-in with Patreon</h2>
-      <p>Patreon tells us your Patreon user id and your membership of the SCSKiller campaign. We don't request your name, email address or other memberships.</p>
+      <p>Patreon tells us your Patreon user id and your membership in the SCSKiller campaign. We don't request your name, email address or other memberships. Once a night our server reads the campaign's member list from Patreon to keep memberships up to date. It stores only people who have signed in to SCSKiller.</p>
       <p>We store:</p>
       <ul>
-        <li>your Patreon user id and member id;</li>
-        <li>your tier, membership status, paid-through date, last charge status and when we last checked them;</li>
-        <li>a random account reference, the only account id used outside our database;</li>
-        <li>your signed-in devices: a random id, a label, when each was added and last used. Device tokens are stored hashed.</li>
+        <li>your Patreon user id and member id</li>
+        <li>your tier, membership status, paid-through date, last charge status and when we last checked them</li>
+        <li>a random account reference</li>
+        <li>your signed-in devices: a random id, a label such as "Windows PC" with four random characters, when each was added and last used. Device tokens are stored hashed.</li>
       </ul>
       <p>We don't store your name, email address, picture, postal address, payment amounts or Patreon login tokens. Your IP address is not stored with your account.</p>
 
       <h2 id="uploads">Sharing recordings and upscaler packs (opt-in)</h2>
-      <p>Sharing is off by default. Before the first upload, the app shows you exactly what would be sent.</p>
-      <p>An upload contains shader hashes and how the game combines them into pipelines (root signatures, formats and other pipeline state). It contains no shader code. It also reveals:</p>
+      <p>Sharing is off by default. The app asks with a short description, and this section is the full one. Once it is on, recordings you already have are uploaded too.</p>
+      <p>An upload contains shader hashes and how the game combines them into pipelines (root signatures, formats and other pipeline state). In beta and alpha versions it can also contain such pipelines from Steam's own Vulkan shader cache on your PC. It contains no shader code. It also reveals:</p>
       <ul>
-        <li>that this device has the game and which build (store id, build id, content hash);</li>
-        <li>your GPU vendor;</li>
-        <li>roughly which parts of the game you played;</li>
-        <li>the names of middleware DLLs next to the game, which can reveal mods such as upscaler mods.</li>
+        <li>that this install has the game and which build (store id, build id, content hash). For some EA games, the name of the game's folder stands in for the store id</li>
+        <li>your GPU vendor, GPU model and driver version</li>
+        <li>roughly which parts of the game you played</li>
+        <li>the names and SHA-1 hashes of middleware DLLs next to the game, which can reveal mods such as upscaler mods</li>
+        <li>the game's engine, the app's version and how much of the recording SCSKiller could rebuild</li>
       </ul>
-      <p>Not sent: your driver version, file paths, the game's exe name, your Windows user name or your frame times.</p>
-      <p>With sharing on, the app also uploads its upscaler packs: the FidelityFX and XeSS pipelines found in your recordings, one pack per DLL version and GPU vendor, each time a pack gains pipelines. A pack upload contains the pipelines' shader hashes, root signatures and pipeline state, the DLL's vendor (AMD or Intel), file name and SHA-1, your GPU vendor and the app's version. It contains no shader code and nothing about which game it came from.</p>
-      <p>Uploads use a random id for this install, which you can reset. They are never linked to your Patreon account, even when you are signed in.</p>
+      <p>An upload contains no file paths, no user name and no frame times.</p>
+      <p>With sharing on, the app also sends a report on the first launch after a compile, once per compile, without the install id. It contains the game build's content hash, your GPU vendor, GPU model and driver version, the app's version, hashes of the pipelines the driver still had to compile, sorted by how long they took, counts from the game's shader cache, how long that session lasted, and the names the game itself registers with Windows for its shader cache.</p>
+      <p>With sharing on, the app also uploads its upscaler packs: the FidelityFX and XeSS pipelines found in your recordings, one pack per DLL version and GPU vendor, each time a pack gains pipelines. A pack upload contains the pipelines' shader hashes, root signatures and pipeline state, the DLL's vendor (AMD or Intel), file name and SHA-1, your GPU vendor and the app's version. It contains no shader code and doesn't name the game it came from. It carries the same install id as your recordings.</p>
+      <p>Uploaded recordings and upscaler packs carry a random install id, no account, even when you are signed in. The public list of the database shows how many installs shared recordings for each game build.</p>
 
       <h2 id="compatibility-reports">Compatibility reports</h2>
-      <p>On a game's page, "Rate this compile" ("Send report" in 1.3.0-beta.1) lets you tell other players how the game ran after SCSKiller compiled it. Nothing is sent until you click Send rating, and the app never sends a report on its own.</p>
+      <p>On a game's page, "Rate this compile" ("Send report" in 1.3.0-beta.1) lets you tell other players how the game ran after SCSKiller compiled it. Nothing is sent until you click Send rating, and the app never sends a rating on its own.</p>
       <p>A report contains:</p>
       <ul>
         <li>your answer, and whether you ticked "Frame generation was on", "An upscaler was on" and "Mods were installed"</li>
         <li>the game and its build (store id and build id)</li>
-        <li>your CPU model, GPU model and vendor (NVIDIA or AMD), driver version and Windows version</li>
+        <li>your CPU model, GPU model and vendor (NVIDIA or AMD), driver version and your Windows version (on Linux, the kernel version and the game's Proton version)</li>
         <li>what SCSKiller compiled for this game: whether it compiled fully, partly or not at all, the share of the game's pipelines it covered, whether it used recorded pipelines, and whether Maximum mode was on</li>
         <li>the app's version</li>
       </ul>
-      <p>Nothing else is sent: no free text, no file paths, no Windows user name, no frame times.</p>
-      <p>Reports are anonymous. They use the same random id for this install as shared recordings, created with your first report if there isn't one yet, so that a new report about the same game build replaces your earlier one. They are never linked to your Patreon account. The server keeps the date of a report, not the time, and doesn't store your IP address with it. The request is in the <a href="#logs">server logs</a> like any other.</p>
+      <p>It contains no free text, no file paths, no user name and no frame times.</p>
+      <p>Ratings carry a random install id, no account. It is the same one shared recordings use, created with your first rating if there isn't one yet, also when sharing is off. A new rating about the same game build replaces your earlier one. The server keeps the date of a rating, not the time, and doesn't store your IP address with it. The request is in the <a href="#logs">server logs</a> like any other.</p>
       <p>The public compatibility list shows results per game and GPU class (vendor and GPU family): the share of each answer and a rounded number of devices. A game or class appears only once enough different devices have reported it, and never shows a single device, its hardware or its id. Reports with "Mods were installed" ticked aren't counted.</p>
       <h2 id="problem-reports">Problem reports</h2>
       <p>On a game's page, "Report a problem" sends our team what went wrong. Nothing is sent until you press Send, and the dialog shows the whole report before you do.</p>
-      <p>A report contains what you typed, the app's version, the game's name and store, your GPU vendor and model, driver version and Windows version, the numbers on the game's page, and the app's latest log lines about that game unless you leave them out. Your Windows user name, your user folder's path, your computer's name and e-mail addresses are masked in it. It carries no account, device id or token, and works signed out.</p>
+      <p>A report contains:</p>
+      <ul>
+        <li>what you typed</li>
+        <li>the app's version, the game's name and store</li>
+        <li>your GPU vendor and model, driver version, your Windows version and whether Smart App Control is on (on Linux, the kernel version and the game's Proton version)</li>
+        <li>the status and numbers on the game's page</li>
+        <li>in beta and alpha versions, results of the last compile and the launch after it, one graphics setting of some games, and whether the Epic Games Launcher's list of games could be read</li>
+        <li>unless you leave them out, log lines about that game from the app, its compiles and its recorder, and in beta and alpha versions Windows' crash record for that game</li>
+      </ul>
+      <p>The status and the log lines can contain the game's exe name, folder names, and settings you made for the game, such as launch options. In what the app adds, your user name, your user folder's path, your computer's name and email addresses are masked where the app recognizes them. What you type can be sent exactly as you typed it. Please look through the report before you send it. It carries no account, device id or token, and works signed out.</p>
       <p>Reports are kept on our server for 90 days, only read to fix the problem, and then deleted. The server doesn't store your IP address with a report.</p>
 
+      <h2 id="diagnostics">Diagnostics (opt-in)</h2>
+      <p>Off until you turn it on. After a compile that failed, or in which the driver rejected something, the app sends error codes, hashes of the affected pipelines, the game build's content hash, its engine, your GPU vendor, GPU model and driver version, and the app's version. It contains no message texts, no account and no install id.</p>
+
+      <h2 id="size-limit">Compile size limit (beta and alpha versions)</h2>
+      <p>If you choose a limit, the app sends a report after you play a limited game for 10 minutes or more, at most five per game. It contains the game's store id, the limit, what was compiled and left out, its size and how long that took, how many minutes you played, your GPU vendor and driver version, the app's version, and either how many slow compiles and slow frames were measured or how much the game's shader cache grew. It contains no account and no install id. The diagnostics setting doesn't turn it off. Without a limit there is no report.</p>
+
       <h2 id="recorder">The recorder</h2>
-      <p>The recorder stays out of games that contain anti-cheat unless you enable it yourself, at your own risk. You can turn it off in Settings, for all games or one. In a game where it is on, it writes its files next to the game: <code>d3d12.dll</code>, its settings file, the recording, a log and the game's frame times. The app reads them on your PC. Frame times are never uploaded. Turning the recorder off removes the <code>d3d12.dll</code> and the settings file. Uninstalling SCSKiller removes its files from every game folder.</p>
+      <p>The recorder stays out of games that contain anti-cheat unless you enable it yourself, at your own risk. You can turn it off in Settings, for all games or one. In a game where it is on, it writes its files next to the game: <code>d3d12.dll</code>, its settings file, the recording, a log and the game's frame times. The app reads them on your PC. The list of frame times isn't uploaded. Turning the recorder off removes the <code>d3d12.dll</code> and the settings file. Uninstalling SCSKiller removes its files from every game folder.</p>
       <h2 id="logs">Server logs</h2>
       <ul>
-        <li>Connection logs keep a truncated IP address (the last part removed) for 7 days, for security and rate limiting.</li>
+        <li>Connection logs keep a truncated IP address (the last part removed), the time, the address asked for and the request's details, for security and rate limiting. Old entries are deleted by size, not after a fixed number of days. For an upload those details include the game build, GPU model and driver version.</li>
         <li>A security log records sign-ins, device changes and membership changes, by account reference, for 90 days.</li>
+        <li>Our server's technical log can contain your Patreon member id when you sign in or your membership changes. Old entries are overwritten as new ones come in.</li>
       </ul>
 
       <h2 id="bases">Legal bases</h2>
@@ -129,6 +153,10 @@
         <tr><th scope="row">Uploads</th><td>Your opt-in, and our legitimate interest in running the community database (Art. 6(1)(f)).</td></tr>
         <tr><th scope="row">Compatibility reports</th><td>Your choice to send one, and our legitimate interest in publishing the compatibility list (Art. 6(1)(f)).</td></tr>
         <tr><th scope="row">Problem reports</th><td>Your consent, given by pressing Send (Art. 6(1)(a)).</td></tr>
+        <tr><th scope="row">Diagnostics</th><td>Your consent, given by turning them on (Art. 6(1)(a)).</td></tr>
+        <tr><th scope="row">Daily active check</th><td>Your consent, given by turning it on (Art. 6(1)(a)).</td></tr>
+        <tr><th scope="row">First-launch reports</th><td>As for uploads, your opt-in and our legitimate interest in running the community database (Art. 6(1)(f)).</td></tr>
+        <tr><th scope="row">Compile size limit reports</th><td>Your consent, given by choosing a limit after the app has told you about the report (Art. 6(1)(a)).</td></tr>
       </table>
       <p>No special categories of data. No profiling.</p>
 
@@ -136,28 +164,24 @@
       <table>
         <tr><th scope="row">Cloudflare</th><td>Processor. Carries traffic to our server, so it processes IP addresses and requests, and caches the upscaler packs. Based in the US: transfers rely on the EU–US Data Privacy Framework.</td></tr>
         <tr><th scope="row">Hosting provider</th><td>Processor. Hosts our server in the EU (Spain).</td></tr>
-        <tr><th scope="row">Backblaze B2</th><td>Processor. Stores encrypted backups only.</td></tr>
         <tr><th scope="row">Patreon</th><td>Independent controller for your Patreon account and payments. Patreon's privacy policy applies.</td></tr>
-        <tr><th scope="row">GitHub</th><td>Independent controller. Hosts this website and the stable downloads, and sees visitors' IP addresses.</td></tr>
+        <tr><th scope="row">GitHub</th><td>Independent controller. Hosts this website, the stable downloads and some files the app needs. It sees visitors' IP addresses and, for update requests, the program name described above.</td></tr>
       </table>
 
       <h2 id="retention">Retention</h2>
       <ul>
-        <li>Account data: while you have a membership. Former supporters' data is deleted 12 months after their last membership ends.</li>
-        <li>Connection logs: 7 days. Security log: 90 days. Problem reports: 90 days.</li>
-        <li>Backups: rotate out within 30 days.</li>
-        <li>Shared recordings and upscaler packs: kept as part of the database. They are anonymous.</li>
+        <li>Account data: while you have a membership. It's deleted 12 months after your last membership ends, or 12 months after your last use if you never had one.</li>
+        <li>Connection logs: no fixed number of days. Older entries are deleted after the log has reached a set size. Security log: 90 days. Problem reports: 90 days. Diagnostics and compile size limit reports: for a limited time. First-launch reports: for a limited time after the last report about the same game build, GPU model and driver. Ratings: for a limited time, longer for a game's two newest builds. Daily totals: no time limit.</li>
+        <li>Copies of our database on our own storage can still contain deleted data until the copy itself is deleted.</li>
+        <li>Shared recordings and upscaler packs: kept as part of the database, without a time limit. They carry a random install id, no account.</li>
       </ul>
 
       <h2 id="rights">Your rights</h2>
-      <p>You can access, delete, correct or port your data, object to processing based on legitimate interest, and withdraw consent at any time. In the app, your account settings let you download your data or delete your account. Deleting it removes your Patreon link, membership and devices. Or write to <a href="mailto:contact@scskiller.com">contact@scskiller.com</a>.</p>
+      <p>You can access, delete, correct or port your data, object to processing based on legitimate interest, and withdraw consent at any time. Write to <a href="mailto:contact@scskiller.com">contact@scskiller.com</a>. Deleting your account removes your Patreon link and your membership, signs out your devices and cuts their link to you. Security log entries (under a random account reference) are deleted after 90 days. Copies we made earlier can still hold your data. Recordings and ratings you shared stay, because they carry only a random install id and were never linked to your account.</p>
       <p>You can also complain to the Spanish data protection authority, the <a href="https://www.aepd.es/" rel="noopener">AEPD</a>.</p>
 
       <h2 id="website">This website</h2>
-      <p>No cookies, analytics, trackers or third-party requests. It is hosted on GitHub Pages; GitHub processes your IP address to serve it.</p>
-
-      <h2 id="changes">Changes</h2>
-      <p>We'll update the date above and describe material changes here.</p>
+      <p>No cookies, analytics or trackers. This website is hosted on GitHub Pages, and GitHub processes your IP address to serve it. The pages Supported games and Requests load their lists from our server through Cloudflare, which processes your IP address too.</p>
     </article>
   </div>
 </main>
