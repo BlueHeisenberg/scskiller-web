@@ -1,11 +1,12 @@
 # scskiller.com
 
-The SCSKiller website. Plain HTML, CSS and JS: no build step, no dependencies, no external requests.
+The SCSKiller website. Plain HTML, CSS and JS: no build step, no dependencies, no third-party trackers or widgets.
+The Supported games and Requests pages load their lists from `api.scskiller.com`.
 
 | Path | Page |
 |---|---|
 | `index.html` | home |
-| `support/` | Patreon tiers (linked from the app's welcome dialog as `/support`) |
+| `support/` | Patreon tiers and tip links (linked from the app's welcome dialog as `/support`) |
 | `privacy/` | privacy policy |
 | `legal/` | aviso legal / legal notice, licence, trademarks |
 | `code-signing-policy/` | code signing policy |

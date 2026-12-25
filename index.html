@@ -34,7 +34,7 @@
       <a href="#faq">FAQ</a>
       <a href="https://github.com/BlueHeisenberg/SCSKiller">GitHub</a>
       <a href="https://discord.gg/st7C4yCTcN">Discord</a>
-      <a href="https://www.patreon.com/SCSKiller">Patreon</a>
+      <a href="https://support.scskiller.com">Patreon</a>
       <a class="keep" href="/support/">Donations</a>
       <a class="btn btn-primary" href="#download" data-dl>Download</a>
     </nav>
@@ -224,7 +224,7 @@
         <details open><summary>Anti-cheat games?</summary><p>SCSKiller only reads these games' files. The recorder stays out of a game that contains anti-cheat unless you enable it yourself, at your own risk. SCSKiller isn't responsible for bans.</p></details>
         <details><summary>Does it run while I play?</summary><p>It doesn't need to. The game reads the driver's cache on its own.</p></details>
         <details><summary>Will Windows warn me?</summary><p>Probably, the first time. Releases aren't code-signed yet, and signing is in progress. Click More info, then Run anyway.</p></details>
-        <details><summary>Does it touch game files or drivers?</summary><p>It doesn't patch either. Only the optional recorder touches a game folder: it installs a small <code>d3d12.dll</code> and its settings file, and writes its recording, a log and the frame times next to the game. Turning it off removes what it installed, and uninstalling SCSKiller removes the rest.</p></details>
+        <details><summary>Does it touch game files or drivers?</summary><p>It doesn't patch either. Only the optional recorder touches a game folder: it installs its DLL (usually <code>d3d12.dll</code>), in some games a second small DLL, and its settings file, and writes its recording, a log and the frame times next to the game. Turning it off removes what it installed, and uninstalling SCSKiller removes the rest. On Linux, deleting the AppImage removes nothing: click Remove recorders in Settings first.</p></details>
         <details><summary>Does SCSKiller decrypt encrypted game files?</summary><p>Yes, with the game's AES key. If a game's files are encrypted, add its key under "Encrypted game files" → "Why?". SCSKiller checks the key against the game's files and keeps it on your PC only, never uploaded or shared. It never changes anything in the game's folder.</p></details>
         <details><summary>What about driver updates?</summary><p>An update clears the shader cache. SCSKiller notices and compiles again, on its own if you let it.</p></details>
         <details><summary>What about Intel GPUs?</summary><p>Experimental. On Windows, turn on "Experimental: compile on Intel GPUs" in Settings. It's only measured on Intel Arc. DirectX 12, 11 and 10 games compile, Vulkan games don't yet. On Linux, Intel GPUs with Mesa's ANV driver compile without a switch. On both, DirectX 12 games need a recording first.</p></details>
@@ -272,7 +272,7 @@
           <li><a href="https://github.com/BlueHeisenberg/SCSKiller/releases/latest">All downloads and checksums</a></li>
           <li><a href="https://github.com/BlueHeisenberg/SCSKiller">Source on GitHub</a></li>
           <li><a href="https://discord.gg/st7C4yCTcN">Join the Discord</a></li>
-          <li><a href="https://www.patreon.com/SCSKiller">Support on Patreon</a></li>
+          <li><a href="https://support.scskiller.com">Support on Patreon</a></li>
           <li><a href="/code-signing-policy/">Code signing policy</a></li>
           <li><a href="/support/">How supporting works <span aria-hidden="true">→</span></a></li>
         </ul>
@@ -295,7 +295,7 @@
       <ul>
         <li><a href="https://github.com/BlueHeisenberg/SCSKiller">GitHub</a></li>
         <li><a href="https://discord.gg/st7C4yCTcN">Discord</a></li>
-        <li><a href="https://www.patreon.com/SCSKiller">Patreon</a></li>
+        <li><a href="https://support.scskiller.com">Patreon</a></li>
         <li><a href="https://x.com/SCSKiller">X</a></li>
         <li><a href="/support/">Donations</a></li>
         <li><a href="/privacy/">Privacy</a></li>

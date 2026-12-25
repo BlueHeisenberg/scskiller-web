@@ -3,19 +3,20 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Support SCSKiller on Patreon</title>
-<meta name="description" content="SCSKiller is free. Patreon supporters get the community shader hash database and beta builds, and backers also get alpha builds. Patreon pays for the servers.">
+<title>Support SCSKiller</title>
+<meta name="description" content="Every Patreon tier or donation helps pay for the servers, AI subscriptions, app certificates and the time it takes to support new games and updates.">
 <meta name="theme-color" content="#05070a">
 <meta name="color-scheme" content="dark">
 <link rel="canonical" href="https://scskiller.com/support/">
-<meta property="og:title" content="Support SCSKiller on Patreon">
-<meta property="og:description" content="SCSKiller is free. Patreon supporters get the community shader hash database and beta builds, and backers also get alpha builds. Patreon pays for the servers.">
+<meta property="og:title" content="Support SCSKiller">
+<meta property="og:description" content="Every Patreon tier or donation helps pay for the servers, AI subscriptions, app certificates and the time it takes to support new games and updates.">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://scskiller.com/support/">
 <meta property="og:site_name" content="SCSKiller">
 <meta name="twitter:card" content="summary">
 <link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/assets/site.css">
+<link rel="stylesheet" href="/support/style.css">
 <script>document.documentElement.classList.add('js')</script>
 <script src="/assets/bg.js" defer></script>
 <script src="/assets/site.js" defer></script>
@@ -33,7 +34,7 @@
       <a href="/#faq">FAQ</a>
       <a href="https://github.com/BlueHeisenberg/SCSKiller">GitHub</a>
       <a href="https://discord.gg/st7C4yCTcN">Discord</a>
-      <a href="https://www.patreon.com/SCSKiller">Patreon</a>
+      <a href="https://support.scskiller.com">Patreon</a>
       <a class="keep" href="/support/" aria-current="page">Donations</a>
       <a class="btn btn-primary" href="/#download">Download</a>
     </nav>
@@ -44,40 +45,50 @@
   <section class="hero sub">
     <div class="band" aria-hidden="true"><canvas class="scene" data-variant="band"></canvas></div>
     <div class="wrap">
-      <span class="eyebrow">Support SCSKiller</span>
-      <h1>The app is free. Patreon keeps the servers running.</h1>
-      <p class="lede">Everything on your PC works without an account. Supporters get the community shader database and earlier builds.</p>
+      <h1>Support SCSKiller</h1>
+      <p class="lede">Every Patreon tier or donation helps pay for the servers, AI subscriptions, app certificates and the time it takes to support new games and updates.</p>
     </div>
   </section>
 
-  <section class="support-body">
+  <section class="tipband">
     <div class="wrap">
-      <table class="tiers-table" data-reveal>
-        <thead>
-          <tr><th scope="col"><span class="visually-hidden">What you get</span></th><th scope="col"><small>Tier 1</small>Patreon supporter<small>€3</small></th><th scope="col"><small>Tier 2</small>Patreon backer<small>€6</small></th></tr>
-        </thead>
-        <tbody>
-          <tr><th scope="row">The community shader hash database</th><td><span class="yes" aria-label="Included">✓</span></td><td><span class="yes" aria-label="Included">✓</span></td></tr>
-          <tr><th scope="row">Beta builds</th><td><span class="yes" aria-label="Included">✓</span></td><td><span class="yes" aria-label="Included">✓</span></td></tr>
-          <tr><th scope="row">Alpha builds</th><td><span class="visually-hidden">Not included</span></td><td><span class="yes" aria-label="Included">✓</span></td></tr>
-          <tr><th scope="row">Priority on game requests</th><td><span class="visually-hidden">Not included</span></td><td><span class="yes" aria-label="Included">✓</span></td></tr>
-          <tr><th scope="row">Discord role</th><td>Supporter</td><td>Backer</td></tr>
-        </tbody>
-      </table>
-      <div class="support-cta" data-reveal>
-        <a class="btn btn-primary" href="https://www.patreon.com/SCSKiller">Join on Patreon</a>
-        <p>Sign in with Patreon in the app to unlock your tier.</p>
+      <div>
+        <h2>Voluntary tips</h2>
+        <p>Tips are donations: they don't unlock tiers, builds, roles or anything else. If you want the perks, please use Patreon.</p>
       </div>
+      <ul class="tips"><li><a href="https://ko-fi.com/blueheisenberg"><b>Ko-fi</b><span>ko-fi.com/blueheisenberg</span></a></li><li><a href="https://github.com/sponsors/BlueHeisenberg"><b>GitHub Sponsors</b><span>github.com/sponsors/<wbr>BlueHeisenberg</span></a></li></ul>
     </div>
   </section>
 
-  <section class="support-body">
+  <section class="mem">
     <div class="wrap">
-      <dl class="notes" data-reveal>
-        <div><dt>The shader database</dt><dd>Shader hashes other players chose to share, so your compile covers more than the game files reveal.</dd></div>
-        <div><dt>Sharing is opt-in</dt><dd>Off until you turn it on. Anonymous shader hashes only, never tied to your Patreon. <a href="/privacy/#uploads">What an upload contains</a></dd></div>
-        <div><dt>Upscaler packs are free</dt><dd>FidelityFX and XeSS pipelines are compiled, without an account, for games that ship a DLL version someone already recorded on the same GPU vendor. DLSS needs nothing: the NVIDIA driver handles it.</dd></div>
-        <div><dt>Free stays free</dt><dd>Compiling, recording and recompiling after driver updates never need an account.</dd></div>
+      <p class="kicker">Patreon</p>
+      <h2>Monthly membership with perks</h2>
+      <div class="tier-cards">
+        <div class="panel" style="--t:0.03">
+          <h3>Supporter</h3>
+          <p class="price"><b>€3</b> <span>/ month</span></p>
+          <ul class="perks"><li>The community database: recordings shared by other players, so more games compile fully without recording them yourself</li><li>Priority support at <span class="chan">#supporters-support</span> on <a href="https://discord.gg/st7C4yCTcN">Discord</a></li><li>Beta builds</li><li>Supporter role on <a href="https://discord.gg/st7C4yCTcN">Discord</a></li></ul>
+          <a class="btn btn-primary" href="https://support.scskiller.com">Join on Patreon</a>
+        </div>
+        <div class="panel" style="--t:0.09">
+          <h3>Backer</h3>
+          <p class="price"><b>€6</b> <span>/ month</span></p>
+          <ul class="perks"><li class=all>Everything in Supporter</li><li>Alpha builds with the newest features first, installed through the app's updater</li><li>Higher Priority support at <span class="chan">#backer-support</span> on <a href="https://discord.gg/st7C4yCTcN">Discord</a></li><li>Priority for your game requests in <span class="chan">#backers-game-request</span> on <a href="https://discord.gg/st7C4yCTcN">Discord</a></li><li>Backer role on <a href="https://discord.gg/st7C4yCTcN">Discord</a></li></ul>
+          <a class="btn btn-primary" href="https://support.scskiller.com">Join on Patreon</a>
+        </div>
+        <div class="panel" style="--t:0.17">
+          <h3>Premium</h3>
+          <p class="price"><b>€15</b> <span>/ month</span></p>
+          <ul class="perks"><li class=all>Everything in Backer</li><li>Highest priority at <span class="chan">#premium-support</span> on <a href="https://discord.gg/st7C4yCTcN">Discord</a></li><li>Top priority for your game requests in <span class="chan">#premium-game-request</span> on <a href="https://discord.gg/st7C4yCTcN">Discord</a></li><li>Premium role on <a href="https://discord.gg/st7C4yCTcN">Discord</a></li></ul>
+          <a class="btn btn-primary" href="https://support.scskiller.com">Join on Patreon</a>
+        </div>
+      </div>
+      <p class="signin">Sign in with Patreon in the app to unlock the database and the builds of your tier.</p>
+      <dl class="notes">
+        <div><dt>The shader database</dt><dd>Shader hashes and pipeline settings other players chose to share, so your compile covers more than the game files reveal.</dd></div>
+        <div><dt>Sharing is opt-in</dt><dd>Off until you turn it on. An upload has shader hashes, pipeline settings and technical details such as your GPU model and driver version, under a random install id. It's never tied to your Patreon. <a href="/privacy/#uploads">What an upload contains</a></dd></div>
+        <div><dt>Upscaler packs are free</dt><dd>FidelityFX and XeSS pipelines are compiled, without an account, for DirectX 12 games without anti-cheat that ship a DLL version someone already recorded on the same GPU vendor. DLSS isn't in the packs: the NVIDIA driver compiles it.</dd></div>
       </dl>
     </div>
   </section>
@@ -93,7 +104,7 @@
       <ul>
         <li><a href="https://github.com/BlueHeisenberg/SCSKiller">GitHub</a></li>
         <li><a href="https://discord.gg/st7C4yCTcN">Discord</a></li>
-        <li><a href="https://www.patreon.com/SCSKiller">Patreon</a></li>
+        <li><a href="https://support.scskiller.com">Patreon</a></li>
         <li><a href="https://x.com/SCSKiller">X</a></li>
         <li><a href="/support/">Donations</a></li>
         <li><a href="/privacy/">Privacy</a></li>
